@@ -1301,10 +1301,10 @@ inline namespace fn_traits {
   // Trait to check if a functor's copy/move capabilities match the configuration.
   template <typename Functor, typename Config,
     bool IsView = Config::isView, typename DecFunctor = decay_t<Functor>>
-  struct copyable_is_ok : std::true_type {};
+  struct copyable_and_movable_are_ok : std::true_type {};
 
   template <typename Functor, typename Config, typename DecFunctor>
-  struct copyable_is_ok<Functor, Config, /*IsView=*/false, DecFunctor> {
+  struct copyable_and_movable_are_ok<Functor, Config, /*IsView=*/false, DecFunctor> {
     static constexpr bool copy_ok = std::is_copy_constructible<DecFunctor>::value;
     static constexpr bool move_ok = std::is_move_constructible<DecFunctor>::value;
     static constexpr bool value = Config::isCopyable ? copy_ok : move_ok;
@@ -1532,7 +1532,9 @@ inline namespace fn_traits {
       "The destructor of the callable object must be noexcept. If the `AssertObjectNoThrow` "
       "is set to `true`, then the move/copy constructors of it are also required to be noexcept.");
 
-    static_assert(copyable_is_ok<Functor, Config>::value, "The callable object must be copyable.");
+    static_assert(copyable_and_movable_are_ok<Functor, Config>::value,
+      "The callable object must be copyable if `Config::isCopyable` "
+      "equals true, otherwise the callable object must be movable.");
   };
 
   // Is type std::in_place_type_t<T>.
@@ -3750,21 +3752,18 @@ EMBED_NODISCARD auto make_fn(std::constant_wrapper<Val, Fn>) noexcept {
 /// @brief make_fn[13]: Make function from `std::cw<callable>` and `obj`/`&obj`, binding the first parameter.
 /// @return `fn<Auto-Deduction>` or `unique_fn<Auto-Deduction>`
 template <auto Val, typename Fn, typename Tp,
-  bool NoThrow = std::is_nothrow_constructible_v<detail::decay_t<Tp>, Tp&&>>
-EMBED_NODISCARD auto make_fn(std::constant_wrapper<Val, Fn>, Tp&& obj) noexcept(NoThrow) {
-  using namespace detail;
-  using sig_raw = typename is_ebd_fn<decltype(make_fn(std::declval<Fn>()))>::signature;
-  using signature = skip_first_param_sig_t<sig_raw, remove_cvref_t<Fn>>;
-  using Cw = std::constant_wrapper<Val, Fn>;
-  static constexpr std::size_t buffer_size = sizeof(Tp);
-  static constexpr std::size_t alignment = enough_alignment<alignof(Tp)>::value;
-
-  using FnWrapper = conditional_t<
-    std::is_copy_constructible<decay_t<Tp>>::value,
-    ebd::fn<signature, buffer_size, alignment>,
-    ebd::unique_fn<signature, buffer_size, alignment>>;
-
-  return make_function_impl<FnWrapper, NoThrow>(Cw{}, std::forward<Tp>(obj));
+  typename DecTp = detail::decay_t<Tp>,
+  typename Deduction = decltype(make_fn(std::declval<Fn>())),
+  typename RawSignature = typename detail::is_ebd_fn<Deduction>::signature,
+  typename Signature = detail::skip_first_param_sig_t<RawSignature, detail::remove_cvref_t<Fn>>,
+  typename Result = detail::conditional_t<
+    std::is_copy_constructible<DecTp>::value,
+    ebd::fn<Signature, sizeof(DecTp), detail::enough_alignment<alignof(DecTp)>::value>,
+    ebd::unique_fn<Signature, sizeof(DecTp), detail::enough_alignment<alignof(DecTp)>::value>>,
+  bool NoThrow = std::is_nothrow_constructible_v<DecTp, Tp&&>>
+EMBED_NODISCARD Result make_fn(std::constant_wrapper<Val, Fn>, Tp&& obj) noexcept(NoThrow) {
+  return detail::make_function_impl<Result, NoThrow>(
+    std::constant_wrapper<Val, Fn>{}, std::forward<Tp>(obj));
 }
 
 /// @brief make_fn[14]: Make function from `std::cw<callable>` and in-place constructed object.
