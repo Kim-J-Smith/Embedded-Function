@@ -319,6 +319,14 @@ TEST(Conformance_fn_ref, conformance_addition_pass) {
       ASSERT_EQ(f3(), 42);
       ebd::fn_ref<int() const noexcept> f4(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
       ASSERT_EQ(f4(), 42);
+      ebd::fn_ref<int() volatile> f5(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f5(), 42);
+      ebd::fn_ref<int() volatile const> f6(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f6(), 42);
+      ebd::fn_ref<int() volatile noexcept> f7(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f7(), 42);
+      ebd::fn_ref<int() volatile const noexcept> f8(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f8(), 42);
     }
     {
       // constant_wrapper.Ptr
@@ -330,6 +338,14 @@ TEST(Conformance_fn_ref, conformance_addition_pass) {
       ASSERT_EQ(f3(), 42);
       ebd::fn_ref<int() const noexcept> f4(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
       ASSERT_EQ(f4(), 42);
+      ebd::fn_ref<int() volatile> f5(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f5(), 42);
+      ebd::fn_ref<int() volatile const> f6(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f6(), 42);
+      ebd::fn_ref<int() volatile noexcept> f7(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f7(), 42);
+      ebd::fn_ref<int() volatile const noexcept> f8(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f8(), 42);
     }
     {
       // constant_wrapper.AutoDeduction
