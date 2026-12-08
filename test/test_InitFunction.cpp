@@ -51,6 +51,10 @@ TEST(InitFunction, fn_freeFunction_v) {
     f = nullptr;
     ASSERT_EQ(f != nullptr, false);
     ASSERT_EQ(f == nullptr, true);
+    static_assert(noexcept(std::declval<ebd::fn<void()>&>() = nullptr), "BUG");
+    static_assert(noexcept(std::declval<ebd::unique_fn<void()>&>() = nullptr), "BUG");
+    static_assert(noexcept(std::declval<ebd::classic_fn<void()>&>() = nullptr), "BUG");
+    static_assert(noexcept(std::declval<ebd::__safe_fn<void()>&>() = nullptr), "BUG");
 
     auto f2 = ebd::make_fn(ebd_test_free_func_v);
     ASSERT_EQ(f2.is_empty(), false);
