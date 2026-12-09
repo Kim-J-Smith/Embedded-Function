@@ -2850,7 +2850,7 @@ namespace crtp_mixins {
     static constexpr bool internal_is_copyable = Cp;
 
   public:
-#if defined(__cpp_concepts) && __cpp_concepts >= 202002L
+#if EMBED_CXX_VERSION >= 202002L && defined(__cpp_concepts) && __cpp_concepts >= 202002L
     // No `Base_MemberVar` to avoid redundant clone.
     function(const function& other) noexcept(Cfg::assertNoThrow)
       requires std::is_copy_constructible_v<Base_Lifetime>
