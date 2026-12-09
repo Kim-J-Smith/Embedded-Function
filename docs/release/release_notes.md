@@ -10,6 +10,7 @@
 **🛠️ Optimizations and Improvements**
 - Added the internal `ebd::detail::cxx::invoke` and replaced `std::invoke` with it to unify code style, with new tests covering `invoke` semantics.
 - Optimized owning wrappers' move operations and, in C++20 and later, copy operations by constructing the stored callable directly in its destination storage instead of copying the raw type-erasure buffer first; the previous callable is still destroyed exactly once, and `noexcept(f = nullptr)` is preserved.
+- Improved register passing for small trivially copyable types with deleted copy/move constructors by relaxing the internal `is_itanium_trivial_for_calls` based on the Itanium C++ ABI; added `smart_fwd` to avoid hard errors for non-implicitly-movable types.
 
 **📌 Notes**
 - None.

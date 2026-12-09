@@ -853,14 +853,31 @@ inline namespace fn_traits {
   template <typename... Args>
   struct always_false { static constexpr bool value = false; };
 
-  // Is trivial for the purposes of calls. (trivially destruct, copy and move)
+  template <typename T>
+  using is_implicit_copy_constructible = bool_constant<
+    std::is_copy_constructible<T>::value && std::is_convertible<const T&, T>::value
+  >;
+
+  template <typename T>
+  using is_implicit_move_constructible = bool_constant<
+    std::is_move_constructible<T>::value && std::is_convertible<T, T>::value
+  >;
+
+  // A type is considered non-trivial for the purposes of calls if:
+  // * it has a non-trivial copy constructor, move constructor, or destructor, or
+  // * all of its copy and move constructors are deleted.
   // See <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial-parameters>
   // and <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial>.
   template <typename T>
   struct is_itanium_trivial_for_calls : public bool_constant<
     std::is_trivially_destructible<T>::value
-    && std::is_trivially_copy_constructible<T>::value
-    && std::is_trivially_move_constructible<T>::value
+    && (std::is_trivially_copy_constructible<T>::value || !std::is_copy_constructible<T>::value)
+    && (std::is_trivially_move_constructible<T>::value || !std::is_move_constructible<T>::value)
+    // We treat explicit copy/move constructor as deleted here beacuse:
+    // 1. Argument passing is a kind of copy-initialization;
+    // 2. The candidate functions for it are all the converting constructors of that class;
+    // 3. A constructor declared with explicit is not a converting constructor.
+    && (is_implicit_copy_constructible<T>::value || is_implicit_move_constructible<T>::value)
   > {};
 
   // std::is_trivial is deprecated in C++26. But we need it.
@@ -1112,6 +1129,18 @@ inline namespace fn_traits {
   template <typename T>
   using smart_forward_t = T&&;
 #endif
+
+  // If `IsRef` and `CanMove` both equal to false, `T` is register-passable but
+  // is not implicit MoveConstructible. So foward it as `T&` instead of `T&&`.
+  template <typename T,
+    typename Fwd = smart_forward_t<T>,
+    bool CanMove = is_implicit_move_constructible<Fwd>::value,
+    bool IsRef = std::is_reference<Fwd>::value,
+    typename Ret = conditional_t<IsRef || CanMove, T&&, T&>>
+  EMBED_DETAIL_MSVC_INTRINSIC EMBED_INLINE constexpr
+  Ret smart_fwd(remove_reference_t<T>& obj) noexcept {
+    return static_cast<Ret>(obj);
+  }
 
   // Check whether the parameters of invoker (`smart_forward_t<Args>...`) are same.
   template <typename T, typename U, bool = true>
@@ -2388,7 +2417,7 @@ namespace crtp_mixins {
       auto& erasure = self->m_erasure;                                      \
     /* Pass the `m_erasure` by pointer (reference) in owning mode. */       \
     /* Because the usage size of `m_erasure` is uncertain. */               \
-      return command.m_invoker(&erasure, std::forward<Args>(args)...);      \
+      return command.m_invoker(&erasure, smart_fwd<Args>(args)...);         \
     }                                                                       \
   };                                                                        \
                                                                             \
@@ -2407,7 +2436,7 @@ namespace crtp_mixins {
       auto& ref_storage = erasure.m_core.ref_storage;                       \
     /* Pass the `m_erasure` by value in non-owning mode to avoid ODR use. */\
     /* Because the ODR use forces compilers to reserve stack memory. */     \
-      return command.m_invoker(ref_storage, std::forward<Args>(args)...);   \
+      return command.m_invoker(ref_storage, smart_fwd<Args>(args)...);      \
     }                                                                       \
   };
 
