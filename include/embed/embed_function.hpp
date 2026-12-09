@@ -853,13 +853,19 @@ inline namespace fn_traits {
   template <typename... Args>
   struct always_false { static constexpr bool value = false; };
 
-  // Is trivial for the purposes of calls. (trivially destruct, copy and move)
+  // A type is considered non-trivial for the purposes of calls if:
+  // * it has a non-trivial copy constructor, move constructor, or destructor, or
+  // * all of its copy and move constructors are deleted.
   // See <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial-parameters>
   // and <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial>.
   template <typename T>
   struct is_itanium_trivial_for_calls : public bool_constant<
     std::is_trivially_destructible<T>::value
-    && std::is_trivially_copy_constructible<T>::value
+    && (std::is_trivially_copy_constructible<T>::value || !std::is_copy_constructible<T>::value)
+    // We deviate from the Itanium C++ ABI by enforcing `T` is MoveConstructible. This is
+    // because we can optimize the parameter type `T&&` of `m_invoker` to `T` only when `T`
+    // is MoveConstructible; otherwise, passing `std::forward<T>(t)` to a parameter of type
+    // `T` will trigger a hard error since `T` is not MoveConstructible.
     && std::is_trivially_move_constructible<T>::value
   > {};
 

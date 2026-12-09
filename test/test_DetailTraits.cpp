@@ -458,3 +458,55 @@ TEST(DetailTraits, is_complete_here) {
     static_assert(is_complete_here<void()>(), "BUG");
     static_assert(is_complete_here<Undefined&>(), "BUG");
 }
+
+namespace {
+    struct NonCopyableButTrivial {
+        int a;
+        using Self = NonCopyableButTrivial;
+        NonCopyableButTrivial()             = default;
+        ~NonCopyableButTrivial()            = default;
+        NonCopyableButTrivial(Self&&)       = default;
+        NonCopyableButTrivial(const Self&)  = delete; // DELETE
+    };
+    struct NonMovableButTrivial {
+        int a;
+        using Self = NonMovableButTrivial;
+        NonMovableButTrivial()              = default;
+        ~NonMovableButTrivial()             = default;
+        NonMovableButTrivial(Self&&)        = delete; // DELETE
+        NonMovableButTrivial(const Self&)   = default;
+    };
+    struct NonMovableOrCopyableButTrivial {
+        int a;
+        using Self = NonMovableOrCopyableButTrivial;
+        NonMovableOrCopyableButTrivial()            = default;
+        ~NonMovableOrCopyableButTrivial()           = default;
+        NonMovableOrCopyableButTrivial(Self&&)      = delete; // DELETE
+        NonMovableOrCopyableButTrivial(const Self&) = delete; // DELETE
+        Self& operator=(const Self&)                = default;
+        Self& operator=(Self&&)                     = default;
+    };
+}
+TEST(DetailTraits, is_itanium_trivial_for_calls) {
+    static_assert(ed::is_itanium_trivial_for_calls<int>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<short>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<long>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<char>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<float>::value, "BUG");
+
+    static_assert(!std::is_trivially_copyable<NonTrivial>::value, "BUG");
+    static_assert(!ed::is_itanium_trivial_for_calls<NonTrivial>::value, "BUG");
+
+    static_assert(std::is_trivially_copyable<NonCopyableButTrivial>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<NonCopyableButTrivial>::value, "BUG");
+
+    static_assert(std::is_trivially_copyable<NonMovableButTrivial>::value, "BUG");
+    // Intentionally deviate from the Itanium C++ ABI.
+    static_assert(!ed::is_itanium_trivial_for_calls<NonMovableButTrivial>::value, "BUG");
+    ebd::fn<int(NonMovableButTrivial)> f = [](const NonMovableButTrivial&) { return 42; };
+    NonMovableButTrivial obj{};
+    ASSERT_EQ(f(obj), 42);
+
+    static_assert(std::is_trivially_copyable<NonMovableOrCopyableButTrivial>::value, "BUG");
+    static_assert(!ed::is_itanium_trivial_for_calls<NonMovableOrCopyableButTrivial>::value, "BUG");
+}
