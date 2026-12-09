@@ -458,3 +458,132 @@ TEST(DetailTraits, is_complete_here) {
     static_assert(is_complete_here<void()>(), "BUG");
     static_assert(is_complete_here<Undefined&>(), "BUG");
 }
+
+namespace {
+    struct NonCopyableButTrivial {
+        int a;
+        using Self = NonCopyableButTrivial;
+        NonCopyableButTrivial()             = default;
+        ~NonCopyableButTrivial()            = default;
+        NonCopyableButTrivial(Self&&)       = default;
+        NonCopyableButTrivial(const Self&)  = delete; // DELETE
+        Self& operator=(const Self&)        = default;
+        Self& operator=(Self&&)             = default;
+    };
+    struct NonMovableButTrivial {
+        int a;
+        using Self = NonMovableButTrivial;
+        NonMovableButTrivial()              = default;
+        ~NonMovableButTrivial()             = default;
+        NonMovableButTrivial(Self&&)        = delete; // DELETE
+        NonMovableButTrivial(const Self&)   = default;
+        Self& operator=(const Self&)        = default;
+        Self& operator=(Self&&)             = default;
+    };
+    struct NonMovableOrCopyableButTrivial {
+        int a;
+        using Self = NonMovableOrCopyableButTrivial;
+        NonMovableOrCopyableButTrivial()            = default;
+        ~NonMovableOrCopyableButTrivial()           = default;
+        NonMovableOrCopyableButTrivial(Self&&)      = delete; // DELETE
+        NonMovableOrCopyableButTrivial(const Self&) = delete; // DELETE
+        Self& operator=(const Self&)                = default;
+        Self& operator=(Self&&)                     = default;
+    };
+    struct ExplicitMoveAndTrivial {
+        int a;
+        using Self = ExplicitMoveAndTrivial;
+        ExplicitMoveAndTrivial()                = default;
+        ~ExplicitMoveAndTrivial()               = default;
+        explicit ExplicitMoveAndTrivial(Self&&) = default; // EXPLICIT
+        ExplicitMoveAndTrivial(const Self&)     = delete; // DELETE
+        Self& operator=(const Self&)            = default;
+        Self& operator=(Self&&)                 = default;
+    };
+    struct ExplicitCopyAndTrivial {
+        int a;
+        using Self = ExplicitCopyAndTrivial;
+        ExplicitCopyAndTrivial()                        = default;
+        ~ExplicitCopyAndTrivial()                       = default;
+        ExplicitCopyAndTrivial(Self&&)                  = delete; // DELETE
+        explicit ExplicitCopyAndTrivial(const Self&)    = default; // EXPLICIT
+        Self& operator=(const Self&)                    = default;
+        Self& operator=(Self&&)                         = default;
+    };
+    struct ExplicitCopyMoveAndTrivial {
+        int a;
+        using Self = ExplicitCopyMoveAndTrivial;
+        ExplicitCopyMoveAndTrivial()                        = default;
+        ~ExplicitCopyMoveAndTrivial()                       = default;
+        explicit ExplicitCopyMoveAndTrivial(Self&&)         = default; // EXPLICIT
+        explicit ExplicitCopyMoveAndTrivial(const Self&)    = default; // EXPLICIT
+        Self& operator=(const Self&)                        = default;
+        Self& operator=(Self&&)                             = default;
+    };
+}
+TEST(DetailTraits, is_itanium_trivial_for_calls) {
+    static_assert(ed::is_itanium_trivial_for_calls<int>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<short>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<long>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<char>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<float>::value, "BUG");
+
+    static_assert(!std::is_trivially_copyable<NonTrivial>::value, "BUG");
+    static_assert(!ed::is_itanium_trivial_for_calls<NonTrivial>::value, "BUG");
+
+    static_assert(std::is_trivially_copyable<NonCopyableButTrivial>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<NonCopyableButTrivial>::value, "BUG");
+    {
+        ebd::fn<int(NonCopyableButTrivial)> f = [](const NonCopyableButTrivial&) { return 42; };
+        NonCopyableButTrivial obj{};
+        ASSERT_EQ(f(std::move(obj)), 42);
+    }
+
+    static_assert(std::is_trivially_copyable<NonMovableButTrivial>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<NonMovableButTrivial>::value, "BUG");
+    {
+        ebd::fn<int(NonMovableButTrivial)> f = [](const NonMovableButTrivial&) { return 42; };
+        NonMovableButTrivial obj{};
+        ASSERT_EQ(f(obj), 42);
+    }
+
+    static_assert(std::is_trivially_copyable<NonMovableOrCopyableButTrivial>::value, "BUG");
+    static_assert(!ed::is_itanium_trivial_for_calls<NonMovableOrCopyableButTrivial>::value, "BUG");
+    {
+#if EMBED_CXX_VERSION >= 201703L
+        ebd::fn<int(NonMovableOrCopyableButTrivial)> f =
+            [](const NonMovableOrCopyableButTrivial&) { return 42; };
+        ASSERT_EQ(f(NonMovableOrCopyableButTrivial{}), 42);
+#endif // C++ >= 17
+    }
+
+    static_assert(std::is_trivially_copyable<ExplicitMoveAndTrivial>::value, "BUG");
+    static_assert(!ed::is_itanium_trivial_for_calls<ExplicitMoveAndTrivial>::value, "BUG");
+    {
+#if EMBED_CXX_VERSION >= 201703L
+        ebd::fn<int(ExplicitMoveAndTrivial)> f =
+            [](const ExplicitMoveAndTrivial&) { return 42; };
+        ASSERT_EQ(f(ExplicitMoveAndTrivial{}), 42);
+#endif // C++ >= 17
+    }
+
+    static_assert(std::is_trivially_copyable<ExplicitCopyAndTrivial>::value, "BUG");
+    static_assert(!ed::is_itanium_trivial_for_calls<ExplicitCopyAndTrivial>::value, "BUG");
+    {
+#if EMBED_CXX_VERSION >= 201703L
+        ebd::fn<int(ExplicitCopyAndTrivial)> f =
+            [](const ExplicitCopyAndTrivial&) { return 42; };
+        ASSERT_EQ(f(ExplicitCopyAndTrivial{}), 42);
+#endif // C++ >= 17
+    }
+
+    static_assert(std::is_trivially_copyable<ExplicitCopyMoveAndTrivial>::value, "BUG");
+    static_assert(!ed::is_itanium_trivial_for_calls<ExplicitCopyMoveAndTrivial>::value, "BUG");
+    {
+#if EMBED_CXX_VERSION >= 201703L
+        ebd::fn<int(ExplicitCopyMoveAndTrivial)> f =
+            [](const ExplicitCopyMoveAndTrivial&) { return 42; };
+        ASSERT_EQ(f(ExplicitCopyMoveAndTrivial{}), 42);
+#endif // C++ >= 17
+    }
+}
