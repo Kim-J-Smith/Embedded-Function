@@ -2573,6 +2573,9 @@ namespace crtp_mixins {
   // See <https://github.com/Kim-J-Smith/Embedded-Function/issues/75>.
   template <typename Self, typename Config, bool IsView /*= false*/>
   struct assignment_self_clear {
+    static_assert(!IsView,
+      EMBED_DETAIL_REPORT_IE("`assignment_self_clear` should not be used in view mode."));
+
     assignment_self_clear()                             = default;
     ~assignment_self_clear()                            = default;
     assignment_self_clear(const assignment_self_clear&) = default;
@@ -2592,31 +2595,30 @@ namespace crtp_mixins {
     }
   };
 
-  template <typename Self, typename Config>
-  struct assignment_self_clear<Self, Config, /*IsView =*/ true>
-  { EMBED_DETAIL_ALL_DEFAULT(assignment_self_clear) };
+  // Used in the constructor of `member_variable_impl`.
+  namespace init {
+    struct one_byte {};
+    struct nothing {};
+  }
 
   // Implement the member variables. Transplant the member variables
   // to the base class to achieve greater flexibility.
-  /// @attention This class must be placed first in the inheritance list; otherwise, there
-  /// will be an out-of-order error when it comes to move constructors and move assignments.
+  /// @attention This class must be placed before `lifetime_operations_impl`
+  /// in the inheritance list; otherwise, there will be an out-of-order error
+  /// when it comes to move constructors and move assignments.
   template <std::size_t Size, std::size_t Align, typename Config, typename Signature>
-  struct EMBED_DETAIL_FORCE_EBO member_variable_impl : public assignment_self_clear<
-    /* Self = */ function<Size, Align, Config, Signature>, Config, Config::isView
-  > {
+  struct member_variable_impl {
     // The `m_erasure` is sometimes uninitialized.
     EMBED_DETAIL_ALL_DEFAULT(member_variable_impl)
 
-    // Zero initialize the `m_erasure` and `m_command`.
-    // The TI 20.2.0 compiler incorrectly rejects constexpr constructors in a base class when
-    // compiling as C++14, so this constructor is made constexpr only under C++20 and later.
-    EMBED_CXX20_CONSTEXPR member_variable_impl(std::nullptr_t) noexcept
-    : m_erasure(erasure_t{}), m_command(command_t{}) {}
-
-    member_variable_impl(std::nullptr_t, std::nullptr_t) noexcept {
-      // Suppress GCC warning: "-Wmaybe-uninitialized" and "-Wuninitialized".
+    // Do nothing in this constructor but suppress GCC warning:
+    // "-Wmaybe-uninitialized" and "-Wuninitialized".
+    member_variable_impl(init::one_byte) noexcept {
       std::memset(&m_erasure, 0, sizeof(char));
     }
+
+    // Do nothing in this constructor.
+    member_variable_impl(init::nothing) noexcept {}
 
     using erasure_t = erasure_type::Erasure<Config::isView, Size, Align>;
     using command_t = command::CommandTable<
@@ -2687,14 +2689,6 @@ namespace crtp_mixins {
       auto& self = static_cast<Self&>(*this);
       self.m_command.destroy(&self.m_erasure);
       self.m_command.set_empty();
-    }
-
-    // Overload the function specifically for the case where nullptr is
-    // passed as a parameter, in order to improve the program's running
-    // efficiency. (Using the `swap` method would be much slower.)
-    core_components_impl& operator=(std::nullptr_t) noexcept {
-      if (!is_empty()) { clear(); }
-      return *this;
     }
 
     // Swap the contents of two function objects. (Inplace mode)
@@ -2789,7 +2783,11 @@ namespace crtp_mixins {
   /// Specialization for owning function wrappers. ( @b IsView = @a false )
   template <std::size_t Buf, std::size_t Align, typename Sig, bool Cp, bool Tr, bool AsNt>
   class EMBED_DETAIL_FORCE_EBO function<Buf, Align, config_package<Cp, false, Tr, AsNt>, Sig> final
-    : protected crtp_mixins::member_variable_impl<
+    : public crtp_mixins::assignment_self_clear<
+        function<Buf, Align, config_package<Cp, false, Tr, AsNt>, Sig>,
+        config_package<Cp, false, Tr, AsNt>, false
+      >,
+      protected crtp_mixins::member_variable_impl<
         Buf, Align, config_package<Cp, false, Tr, AsNt>, Sig
       >,
       public crtp_mixins::core_components_impl<
@@ -2827,9 +2825,11 @@ namespace crtp_mixins {
     template <bool, typename, typename, typename>
     friend struct crtp_mixins::core_components_impl;
 
-    using Cfg            = config_package<Cp, false, Tr, AsNt>;
-    using Base_MemberVar = crtp_mixins::member_variable_impl<Buf, Align, Cfg, Sig>;
-    using Base_CoreCompo = crtp_mixins::core_components_impl</*IsView*/false, Cfg, Sig, function>;
+    using Cfg             = config_package<Cp, false, Tr, AsNt>;
+    using Base_SelfClear  = crtp_mixins::assignment_self_clear<function, Cfg, false>;
+    using Base_MemberVar  = crtp_mixins::member_variable_impl<Buf, Align, Cfg, Sig>;
+    using Base_CoreCompo  = crtp_mixins::core_components_impl</*IsView*/false, Cfg, Sig, function>;
+    using Base_Lifetime   = crtp_mixins::lifetime_operations_impl<false, Cp, Cfg, function>;
 
     using erasure_t = typename Base_MemberVar::erasure_t;
     using command_t = typename Base_MemberVar::command_t;
@@ -2850,17 +2850,59 @@ namespace crtp_mixins {
     static constexpr bool internal_is_copyable = Cp;
 
   public:
+#if EMBED_CXX_VERSION >= 202002L && defined(__cpp_concepts) && __cpp_concepts >= 202002L
+    // No `Base_MemberVar` to avoid redundant clone.
+    function(const function& other) noexcept(Cfg::assertNoThrow)
+      requires std::is_copy_constructible_v<Base_Lifetime>
+    : Base_MemberVar(crtp_mixins::init::nothing{}),
+      Base_CoreCompo(),
+      Base_Lifetime(other)
+    {}
+
+    function& operator=(const function& other) noexcept(Cfg::assertNoThrow)
+      requires std::is_copy_assignable_v<Base_Lifetime>
+    {
+      Base_SelfClear::operator=(other);
+      Base_Lifetime::operator=(other);
+      return *this;
+    }
+#else // ^^^ C++ >= 20 / C++ < 20 vvv
     function(const function&)             = default;
-    function(function&&)                  = default;
     function& operator=(const function&)  = default;
-    function& operator=(function&&)       = default;
+#endif
+
+    // No `Base_MemberVar` to avoid redundant clone.
+    function(function&& other) noexcept(Cfg::assertNoThrow)
+    : Base_MemberVar(crtp_mixins::init::nothing{}),
+      Base_CoreCompo(),
+      Base_Lifetime(std::move(other))
+    {}
+
+    function& operator=(function&& other) noexcept(Cfg::assertNoThrow) {
+      Base_SelfClear::operator=(std::move(other));
+      Base_Lifetime::operator=(std::move(other));
+      return *this;
+    }
 
     ~function() { m_command.destroy(&m_erasure); }
 
     function() noexcept
-    : Base_MemberVar(nullptr, nullptr), Base_CoreCompo(nullptr) {}
+    : Base_MemberVar(crtp_mixins::init::one_byte{}),
+      Base_CoreCompo(nullptr)
+    {}
+
     function(std::nullptr_t) noexcept
-    : Base_MemberVar(nullptr, nullptr), Base_CoreCompo(nullptr) {}
+    : Base_MemberVar(crtp_mixins::init::one_byte{}),
+      Base_CoreCompo(nullptr)
+    {}
+
+    // Overload the function specifically for the case where nullptr is
+    // passed as a parameter, in order to improve the program's running
+    // efficiency. (Using the `swap` method would be much slower.)
+    function& operator=(std::nullptr_t) noexcept {
+      if (!this->is_empty()) { this->clear(); }
+      return *this;
+    }
 
     // Use `placement new` to create new functor during construction. (Copy)
     // From `function<Buffer_small, ...>` to `function<Buffer_big, ...>`.
@@ -2871,7 +2913,7 @@ namespace crtp_mixins {
       )
     function(const function<FSize, FAlign, FCfg, FSig>& other)
       noexcept(is_cfg_noexcept<Cfg>::value && is_cfg_noexcept<FCfg>::value)
-      : Base_MemberVar(nullptr, nullptr)
+      : Base_MemberVar(crtp_mixins::init::one_byte{})
     {
       if (other.is_empty()) {
         m_command.set_empty();
@@ -2889,7 +2931,7 @@ namespace crtp_mixins {
       )
     function(function<FSize, FAlign, FCfg, FSig>&& other)
       noexcept(is_cfg_noexcept<Cfg>::value && is_cfg_noexcept<FCfg>::value)
-      : Base_MemberVar(nullptr, nullptr)
+      : Base_MemberVar(crtp_mixins::init::one_byte{})
     {
       if (other.is_empty()) {
         m_command.set_empty();
@@ -2913,7 +2955,7 @@ namespace crtp_mixins {
       )
     function(Functor&& functor)
       noexcept(std::is_nothrow_constructible<DecFn, Functor>::value)
-      : Base_MemberVar(nullptr, nullptr)
+      : Base_MemberVar(crtp_mixins::init::one_byte{})
     {
       (void)assertions_for_functor<Buf, Cfg, Sig, Functor, Functor&&, erasure_t>{};
 
@@ -3041,8 +3083,6 @@ namespace crtp_mixins {
 
 #endif // C++ >= 26
 
-    using Base_CoreCompo::operator=;
-
     // The return type.
     using result_type = typename unwrap_signature<Sig>::ret;
 
@@ -3120,7 +3160,7 @@ namespace crtp_mixins {
       )
     function(const function<FSize, FAlign, FCfg, FSig>& other)
       noexcept(is_cfg_noexcept<FCfg>::value)
-      : Base_MemberVar(nullptr, nullptr)
+      : Base_MemberVar(crtp_mixins::init::one_byte{})
     {
       aligned_memcpy(&m_erasure, &other.m_erasure, sizeof(erasure_type::ErasureRefStorage));
       aligned_memcpy(&m_command, &other.m_command, sizeof(command_t));
@@ -3153,7 +3193,7 @@ namespace crtp_mixins {
         && is_invocable_using<add_cv_like_sig_t<Tp>&>::value
       )
     EMBED_CXX20_CONSTEXPR function(Functor&& functor EMBED_DETAIL_LIFETIMEBOUND) noexcept
-      : Base_MemberVar(nullptr)
+      : Base_MemberVar()
     {
       (void)assertions_for_functor<Buf, Cfg, Sig, Functor, Functor&&, erasure_t>{};
 
@@ -3167,7 +3207,7 @@ namespace crtp_mixins {
     template <auto Val, typename Fn>
       requires is_invocable_using<const Fn&>::value
     constexpr function(std::constant_wrapper<Val, Fn>) noexcept
-      : Base_MemberVar(nullptr)
+      : Base_MemberVar()
     {
       using Cw = std::constant_wrapper<Val, Fn>;
 
@@ -3185,7 +3225,7 @@ namespace crtp_mixins {
       requires (!std::is_rvalue_reference_v<Obj&&>)
         && is_invocable_using<const Fn&, add_cv_like_sig_t<remove_reference_t<Obj>>&>::value
     constexpr function(std::constant_wrapper<Val, Fn>, Obj&& obj) noexcept
-      : Base_MemberVar(nullptr)
+      : Base_MemberVar()
     {
       using Cw = std::constant_wrapper<Val, Fn>;
 
@@ -3203,7 +3243,7 @@ namespace crtp_mixins {
       requires std::is_convertible_v<Obj*, Obj_cv*>
         && is_invocable_using<const Fn&, Obj_cv*>::value
     constexpr function(std::constant_wrapper<Val, Fn>, Obj* obj) noexcept
-      : Base_MemberVar(nullptr)
+      : Base_MemberVar()
     {
       using Cw = std::constant_wrapper<Val, Fn>;
 
@@ -3221,6 +3261,7 @@ namespace crtp_mixins {
 
 #endif // C++ >= 26
 
+    // Import `= delete` methods.
     using Base_CoreCompo::operator=;
 
     // The return type.
