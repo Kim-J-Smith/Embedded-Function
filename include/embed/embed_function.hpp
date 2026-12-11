@@ -865,7 +865,7 @@ inline namespace fn_traits {
     std::is_trivially_destructible<T>::value
     && (std::is_trivially_copy_constructible<T>::value || !std::is_copy_constructible<T>::value)
     && (std::is_trivially_move_constructible<T>::value || !std::is_move_constructible<T>::value)
-    // We treat explicit copy/move constructor as deleted here beacuse:
+    // We treat explicit copy/move constructor as deleted here because:
     // 1. Argument passing is a kind of copy-initialization;
     // 2. The candidate functions for it are all the converting constructors of that class;
     // 3. A constructor declared with explicit is not a converting constructor.
