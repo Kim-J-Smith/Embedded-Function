@@ -157,7 +157,7 @@ EMBED_NODISCARD inline auto make_fn(T Class::* ptr_memobj) noexcept
      sizeof(ptr_memobj)>;
 ```
 
-Creates an `ebd::fn` that reads a member object from an instance. The noexcept qualifier is deduced from the member access expression.
+Creates an `ebd::fn` that reads a member object from an instance. The noexcept qualifier is deduced from the member access expression when `noexcept` is part of the function type (C++17+).
 
 ### make_fn[11] / make_fn[11.5]: In-place construction (C++17+)
 
@@ -184,15 +184,23 @@ EMBED_NODISCARD auto make_fn(std::constant_wrapper<Val, Fn>) noexcept;
 
 Creates an owning `ebd::fn` from a `std::constant_wrapper` (P3948) of a free function or other callable. The signature is deduced automatically, and the buffer size and alignment are deduced from `sizeof(Cw)` and `alignof(Cw)` respectively (never less than `detail::default_values::owning::alignment`). Only available when `__cpp_lib_constant_wrapper >= 202603L`.
 
-### make_fn[13]: From `std::constant_wrapper` of a member pointer and an object (C++26+)
+### make_fn[13]: From `std::constant_wrapper` and an object, binding the first parameter (C++26+)
 
 ```cpp
 template <auto Val, typename Fn, typename Tp,
-          bool NoThrow = std::is_nothrow_constructible_v<detail::decay_t<Tp>, Tp&&>>
-EMBED_NODISCARD auto make_fn(std::constant_wrapper<Val, Fn>, Tp&& obj) noexcept(NoThrow);
+          typename DecTp = detail::decay_t<Tp>,
+          typename Deduction = decltype(make_fn(std::declval<Fn>())),
+          typename RawSignature = typename detail::is_ebd_fn<Deduction>::signature,
+          typename Signature = detail::skip_first_param_sig_t<RawSignature, detail::remove_cvref_t<Fn>>,
+          typename Result = detail::conditional_t<
+              std::is_copy_constructible<DecTp>::value,
+              fn<Signature, sizeof(DecTp), detail::enough_alignment<alignof(DecTp)>::value>,
+              unique_fn<Signature, sizeof(DecTp), detail::enough_alignment<alignof(DecTp)>::value>>,
+          bool NoThrow = std::is_nothrow_constructible_v<DecTp, Tp&&>>
+EMBED_NODISCARD Result make_fn(std::constant_wrapper<Val, Fn>, Tp&& obj) noexcept(NoThrow);
 ```
 
-Creates an owning `ebd::fn`, or `ebd::unique_fn` when `detail::decay_t<Tp>` is not copy-constructible, from a `std::constant_wrapper` together with an object (`obj` or `&obj`). The argument binds to the **first parameter** of the wrapped callable (the *instance* for a member function or member object pointer, or the *first argument* of a free function), and that parameter is removed from the deduced signature. The cv/ref-qualifiers of that first parameter are transferred to the deduced signature (see Notes). The argument is stored inside the wrapper buffer: the object itself for `obj`, or the pointer for `&obj`. The buffer size and alignment are deduced from `sizeof(Tp)` and `alignof(Tp)`, with the alignment raised to at least `detail::default_values::owning::alignment`. The `noexcept` specification is deduced from whether the object is nothrow-constructible from `Tp&&`.
+Creates an owning `ebd::fn`, or `ebd::unique_fn` when `detail::decay_t<Tp>` is not copy-constructible, from a `std::constant_wrapper` together with an object (`obj` or `&obj`). The argument binds to the **first parameter** of the wrapped callable (the *instance* for a member function or member object pointer, or the *first argument* of a free function), and that parameter is removed from the deduced signature. The cv/ref-qualifiers of that first parameter are transferred to the deduced signature (see Notes). The argument is stored inside the wrapper buffer: the decayed object itself for `obj`, or the pointer for `&obj`. The buffer size and alignment are deduced from the decayed argument type `DecTp = detail::decay_t<Tp>`: `sizeof(DecTp)` and `alignof(DecTp)`, with the alignment raised to at least `detail::default_values::owning::alignment`. The `noexcept` specification is deduced from whether `DecTp` is nothrow-constructible from `Tp&&`. The return type is computed in the template parameter list without instantiating the function body, so `ebd::make_fn<ebd::fn_ref>(std::cw<...>, obj)` works even when the bound object is neither copyable nor movable.
 
 ### make_fn[14]: In-place object with `std::constant_wrapper` (C++26+)
 
