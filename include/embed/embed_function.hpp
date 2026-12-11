@@ -3377,9 +3377,8 @@ namespace crtp_mixins {
  * @tparam Alignment              Alignment of the internal storage (in bytes).
  *
  * @tparam IsCopyable             If `true`, the stored callable object must be
- *                                copy-constructible; otherwise, move-only is
- *                                sufficient (copyable is still accepted but
- *                                only move operations will be used).
+ *                                copy-constructible; otherwise, the stored
+ *                                callable object must be move-constructible.
  *
  * @tparam IsView                 If `true`, the wrapper acts as a non-owning
  *                                view (no copy/move/destroy of the target).
