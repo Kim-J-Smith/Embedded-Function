@@ -18,14 +18,14 @@
 
 | Configuration | Value | Description |
 |---------------|-------|-------------|
-| `IsCopyable` | `false` | The callable object can be move-only (copyable objects are also accepted but only move operations will be used). |
+| `IsCopyable` | `false` | The wrapper is move-only. The stored callable object must be move-constructible. |
 | `IsView` | `false` | This is not a view; the wrapper owns the callable object. |
 | `IsThrowing` | `false` | The wrapper will call `std::terminate()` when called in an empty state. |
 | `AssertObjectNoThrow` | `false` | The callable object's copy and move constructors do not need to be `noexcept`; its destructor must still be `noexcept`. |
 
 ## Member Functions
 
-All member functions of `ebd::detail::function` are available for `ebd::unique_fn`, except for copy operations which are deleted. For detailed documentation, see [`ebd::detail::function`](./detail/function.md).
+All member functions of `ebd::detail::function` are available for `ebd::unique_fn`, except for the copy operations, which are deleted before C++20 and not available in C++20 and later. For detailed documentation, see [`ebd::detail::function`](./detail/function.md).
 
 ## Usage Examples
 

@@ -234,7 +234,7 @@ Invokes the wrapped callable object with the given arguments. For owning wrapper
 constexpr bool is_empty() const noexcept;
 ```
 
-Returns `true` if the function wrapper is empty, `false` otherwise.
+Returns `true` if the function wrapper is empty, `false` otherwise. Owning wrappers only; deleted for views.
 
 #### operator bool (Deprecated)
 
@@ -243,7 +243,7 @@ EMBED_DEPRECATED("Use `!f.is_empty()` instead")
 constexpr explicit operator bool() const noexcept;
 ```
 
-Returns `true` if the function wrapper is not empty, `false` otherwise.
+Returns `true` if the function wrapper is not empty, `false` otherwise. Owning wrappers only; deleted for views.
 
 > [!WARNING]
 > This operator is deprecated and will be removed in a future release. It usually indicates a bug in user code: e.g., with `ebd::fn<bool()> f`, `f (f())` can be confused with `if (f)`, because the conversion only tests emptiness, not the call result. Use explicit `!f.is_empty()` instead.
@@ -254,7 +254,7 @@ Returns `true` if the function wrapper is not empty, `false` otherwise.
 void clear() noexcept;
 ```
 
-Clears the function wrapper, destroying the wrapped callable object if necessary.
+Clears the function wrapper, destroying the wrapped callable object if necessary. Owning wrappers only; deleted for views.
 
 #### swap
 

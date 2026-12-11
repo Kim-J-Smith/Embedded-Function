@@ -11,7 +11,7 @@
 | `Signature` | Function signature, e.g., `Ret(Args...)` or `Ret(Args...) const`. |
 | `BufferSize` | Size of the internal storage (in bytes). The value will be automatically aligned to a multiple of `Alignment`. |
 | `Alignment` | Alignment of the internal storage (in bytes). |
-| `IsCopyable` | If `true`, the stored callable object must be copy-constructible; otherwise, move-only is sufficient. |
+| `IsCopyable` | If `true`, the stored callable object must be copy-constructible; otherwise, the stored callable object must be move-constructible. |
 | `IsView` | If `true`, the wrapper acts as a non-owning view (no copy/move/destroy of the target). |
 | `IsThrowing` | If `true`, calling an empty wrapper throws `std::bad_function_call` (if exceptions are enabled); otherwise, `std::terminate` is called. |
 | `AssertObjectNoThrow` | If `true`, an owning wrapper additionally requires the callable object's copy and move constructors, when present, to be `noexcept`; a deleted move constructor is allowed, and a deleted copy constructor is allowed only when `IsCopyable` is `false`. A `noexcept` destructor is required regardless of this flag. View wrappers (`IsView` is `true`) ignore both requirements, because they never construct or destroy the target. |
