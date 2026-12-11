@@ -1,5 +1,5 @@
 **🔧 Fixed Bugs**
-- Fixed a compilation failure on Clang 3.7 ~ 23.1 where Clang's `__is_complete_type` builtin could report a complete type as incomplete, causing declarations such as `ebd::fn<void(A<int>)>` to fail to compile. The builtin is no longer used; the portable `sizeof`-based completeness check is used instead. (#288)
+- Fixed a compilation failure when calling `ebd::make_fn<ebd::fn_ref>` with a callable that is neither copyable nor movable. The return type of `make_fn` was previously deduced by instantiating the function body, which constructed an owning `fn` / `unique_fn` and triggered the copy/move `static_assert` even though `fn_ref` only stores a reference. The return type is now computed without instantiating the body. (#292)
 
 **⚠️ Breaking Changes**
 - None.
@@ -8,7 +8,9 @@
 - None.
 
 **🛠️ Optimizations and Improvements**
-- Made the GCC 5.4 CI Docker image more robust when downloading CMake: `curl` is now used instead of `wget`, the GitHub mirror is tried first, and the archive is verified against its official SHA-256. (#284)
+- Added the internal `ebd::detail::cxx::invoke` and replaced `std::invoke` with it to unify code style, with new tests covering `invoke` semantics.
+- Optimized owning wrappers' move operations and, in C++20 and later, copy operations by constructing the stored callable directly in its destination storage instead of copying the raw type-erasure buffer first; the previous callable is still destroyed exactly once, and `noexcept(f = nullptr)` is preserved.
+- Improved register passing for small trivially copyable types with deleted copy/move constructors by relaxing the internal `is_itanium_trivial_for_calls` based on the Itanium C++ ABI; added `smart_fwd` to avoid hard errors for non-implicitly-movable types.
 
 **📌 Notes**
 - None.

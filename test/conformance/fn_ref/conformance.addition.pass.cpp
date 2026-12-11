@@ -29,6 +29,13 @@ struct ConstAndNonConst {
   int operator()() const { return 2; }
 };
 
+struct CannotMoveOrCopy {
+  int get_42() const volatile noexcept { return 42; }
+  CannotMoveOrCopy() = default;
+  CannotMoveOrCopy(const CannotMoveOrCopy&) = delete;
+  CannotMoveOrCopy(CannotMoveOrCopy&&) = delete;
+};
+
 }
 
 TEST(Conformance_fn_ref, conformance_addition_pass) {
@@ -296,4 +303,59 @@ TEST(Conformance_fn_ref, conformance_addition_pass) {
     ebd::fn<int()> own_non_const = obj;
     ASSERT_EQ(own_non_const(), 1); // call operator()
   }
+
+#if defined(__cpp_lib_constant_wrapper) && __cpp_lib_constant_wrapper >= 202603L
+
+  {
+    // See <https://github.com/Kim-J-Smith/Embedded-Function/issues/292>.
+    CannotMoveOrCopy no_move_copy {};
+    {
+      // constant_wrapper.Ref
+      ebd::fn_ref<int()> f1(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f1(), 42);
+      ebd::fn_ref<int() const> f2(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f2(), 42);
+      ebd::fn_ref<int() noexcept> f3(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f3(), 42);
+      ebd::fn_ref<int() const noexcept> f4(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f4(), 42);
+      ebd::fn_ref<int() volatile> f5(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f5(), 42);
+      ebd::fn_ref<int() volatile const> f6(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f6(), 42);
+      ebd::fn_ref<int() volatile noexcept> f7(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f7(), 42);
+      ebd::fn_ref<int() volatile const noexcept> f8(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f8(), 42);
+    }
+    {
+      // constant_wrapper.Ptr
+      ebd::fn_ref<int()> f1(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f1(), 42);
+      ebd::fn_ref<int() const> f2(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f2(), 42);
+      ebd::fn_ref<int() noexcept> f3(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f3(), 42);
+      ebd::fn_ref<int() const noexcept> f4(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f4(), 42);
+      ebd::fn_ref<int() volatile> f5(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f5(), 42);
+      ebd::fn_ref<int() volatile const> f6(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f6(), 42);
+      ebd::fn_ref<int() volatile noexcept> f7(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f7(), 42);
+      ebd::fn_ref<int() volatile const noexcept> f8(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f8(), 42);
+    }
+    {
+      // constant_wrapper.AutoDeduction
+      auto f1 = ebd::make_fn<ebd::fn_ref>(std::cw<&CannotMoveOrCopy::get_42>, no_move_copy);
+      ASSERT_EQ(f1(), 42);
+
+      auto f2 = ebd::make_fn<ebd::fn_ref>(std::cw<&CannotMoveOrCopy::get_42>, &no_move_copy);
+      ASSERT_EQ(f2(), 42);
+    }
+  }
+
+#endif // C++ >=  26
 }

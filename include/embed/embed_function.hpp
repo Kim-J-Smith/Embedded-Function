@@ -3,7 +3,7 @@
  *
  * @date        2026-10-14
  *
- * @version     2.5.5
+ * @version     2.5.6
  *
  * @copyright   Copyright (c) 2025-2026 Kim-J-Smith
  *              All rights reserved.
@@ -28,7 +28,7 @@
 
 #ifndef EMBED_INCLUDED_EMBED_FUNCTION_HPP_
 #define EMBED_INCLUDED_EMBED_FUNCTION_HPP_
-#define EMBEDDED_FUNCTION_VERSION 2005005L // XYYYZZZ (version x.y.z)
+#define EMBEDDED_FUNCTION_VERSION 2005006L // XYYYZZZ (version x.y.z)
 
 #if defined(_MSC_VER) && !defined(__clang__)
 # pragma warning(push)
@@ -775,14 +775,17 @@ inline namespace cxx {
     );
   }
 
+  // Implement INVOKE (`invoke`) and INVOKE<R> (`invoke_r`) semantics.
   // See <https://cppreference.com/w/cpp/utility/functional/invoke.html>.
+
   EMBED_TEMPLATE(typename Ret, typename Callee, typename... Args)
     EMBED_REQUIRES(
       is_invocable_r<Ret, Callee, Args...>::value
       && std::is_void<Ret>::value
     ) // requires the `Callee` to be invocable while `Ret` is `void`
   EMBED_CXX14_CONSTEXPR void invoke_r(Callee&& fn, Args&&... args)
-  noexcept(is_nothrow_invocable_r<Ret, Callee, Args...>::value) {
+    noexcept(is_nothrow_invocable_r<Ret, Callee, Args...>::value)
+  {
     using invoke_t  = typename invoke_result<Callee, Args...>::type;
     using tag_t     = typename invoke_result<Callee, Args...>::tag;
 
@@ -797,11 +800,23 @@ inline namespace cxx {
       && (!std::is_void<Ret>::value)
     ) // requires the `Callee` to be invocable while `Ret` is NOT `void`
   EMBED_CXX14_CONSTEXPR Ret invoke_r(Callee&& fn, Args&&... args)
-  noexcept(is_nothrow_invocable_r<Ret, Callee, Args...>::value) {
+    noexcept(is_nothrow_invocable_r<Ret, Callee, Args...>::value)
+  {
     using invoke_t  = typename invoke_result<Callee, Args...>::type;
     using tag_t     = typename invoke_result<Callee, Args...>::tag;
 
     return invoke_impl<invoke_t>(tag_t{}, std::forward<Callee>(fn),
+      std::forward<Args>(args)...);
+  }
+
+  template <typename Callee, typename... Args,
+    typename Result = invoke_result<Callee, Args...>,
+    typename Ret = typename Result::type,
+    typename Tag = typename Result::tag>
+  EMBED_CXX14_CONSTEXPR Ret invoke(Callee&& fn, Args&&... args)
+    noexcept(is_nothrow_invocable_r<Ret, Callee, Args...>::value)
+  {
+    return invoke_impl<Ret>(Tag{}, std::forward<Callee>(fn),
       std::forward<Args>(args)...);
   }
 
@@ -838,14 +853,31 @@ inline namespace fn_traits {
   template <typename... Args>
   struct always_false { static constexpr bool value = false; };
 
-  // Is trivial for the purposes of calls. (trivially destruct, copy and move)
+  template <typename T>
+  using is_implicit_copy_constructible = bool_constant<
+    std::is_copy_constructible<T>::value && std::is_convertible<const T&, T>::value
+  >;
+
+  template <typename T>
+  using is_implicit_move_constructible = bool_constant<
+    std::is_move_constructible<T>::value && std::is_convertible<T, T>::value
+  >;
+
+  // A type is considered non-trivial for the purposes of calls if:
+  // * it has a non-trivial copy constructor, move constructor, or destructor, or
+  // * all of its copy and move constructors are deleted.
   // See <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial-parameters>
   // and <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial>.
   template <typename T>
   struct is_itanium_trivial_for_calls : public bool_constant<
     std::is_trivially_destructible<T>::value
-    && std::is_trivially_copy_constructible<T>::value
-    && std::is_trivially_move_constructible<T>::value
+    && (std::is_trivially_copy_constructible<T>::value || !std::is_copy_constructible<T>::value)
+    && (std::is_trivially_move_constructible<T>::value || !std::is_move_constructible<T>::value)
+    // We treat explicit copy/move constructor as deleted here beacuse:
+    // 1. Argument passing is a kind of copy-initialization;
+    // 2. The candidate functions for it are all the converting constructors of that class;
+    // 3. A constructor declared with explicit is not a converting constructor.
+    && (is_implicit_copy_constructible<T>::value || is_implicit_move_constructible<T>::value)
   > {};
 
   // std::is_trivial is deprecated in C++26. But we need it.
@@ -1098,6 +1130,18 @@ inline namespace fn_traits {
   using smart_forward_t = T&&;
 #endif
 
+  // If `IsRef` and `CanMove` both equal to false, `T` is register-passable but
+  // is not implicit MoveConstructible. So foward it as `T&` instead of `T&&`.
+  template <typename T,
+    typename Fwd = smart_forward_t<T>,
+    bool CanMove = is_implicit_move_constructible<Fwd>::value,
+    bool IsRef = std::is_reference<Fwd>::value,
+    typename Ret = conditional_t<IsRef || CanMove, T&&, T&>>
+  EMBED_DETAIL_MSVC_INTRINSIC EMBED_INLINE constexpr
+  Ret smart_fwd(remove_reference_t<T>& obj) noexcept {
+    return static_cast<Ret>(obj);
+  }
+
   // Check whether the parameters of invoker (`smart_forward_t<Args>...`) are same.
   template <typename T, typename U, bool = true>
   struct has_same_invoker_params : std::false_type {};
@@ -1286,10 +1330,10 @@ inline namespace fn_traits {
   // Trait to check if a functor's copy/move capabilities match the configuration.
   template <typename Functor, typename Config,
     bool IsView = Config::isView, typename DecFunctor = decay_t<Functor>>
-  struct copyable_is_ok : std::true_type {};
+  struct copyable_and_movable_are_ok : std::true_type {};
 
   template <typename Functor, typename Config, typename DecFunctor>
-  struct copyable_is_ok<Functor, Config, /*IsView=*/false, DecFunctor> {
+  struct copyable_and_movable_are_ok<Functor, Config, /*IsView=*/false, DecFunctor> {
     static constexpr bool copy_ok = std::is_copy_constructible<DecFunctor>::value;
     static constexpr bool move_ok = std::is_move_constructible<DecFunctor>::value;
     static constexpr bool value = Config::isCopyable ? copy_ok : move_ok;
@@ -1517,7 +1561,9 @@ inline namespace fn_traits {
       "The destructor of the callable object must be noexcept. If the `AssertObjectNoThrow` "
       "is set to `true`, then the move/copy constructors of it are also required to be noexcept.");
 
-    static_assert(copyable_is_ok<Functor, Config>::value, "The callable object must be copyable.");
+    static_assert(copyable_and_movable_are_ok<Functor, Config>::value,
+      "The callable object must be copyable if `Config::isCopyable` "
+      "equals true, otherwise the callable object must be movable.");
   };
 
   // Is type std::in_place_type_t<T>.
@@ -2309,7 +2355,7 @@ namespace command {
       if constexpr (sizeof...(Args) > 0 && (requires {
           typename std::constant_wrapper<remove_cvref_t<Args>::value>; } && ...)) {
         static_assert(!requires { typename std::constant_wrapper<
-              std::invoke(Cw::value, remove_cvref_t<Args>::value...)>; },
+              cxx::invoke(Cw::value, remove_cvref_t<Args>::value...)>; },
           "`cw<fn>(args...)` must be equivalent to `fn(args...)`, otherwise the "
           "intended behavior for a non-owning function wrapper constructed from "
           "`cw<fn>` would be ambiguous. ([func.wrap.ref.ctor]/11.2)"
@@ -2371,7 +2417,7 @@ namespace crtp_mixins {
       auto& erasure = self->m_erasure;                                      \
     /* Pass the `m_erasure` by pointer (reference) in owning mode. */       \
     /* Because the usage size of `m_erasure` is uncertain. */               \
-      return command.m_invoker(&erasure, std::forward<Args>(args)...);      \
+      return command.m_invoker(&erasure, smart_fwd<Args>(args)...);         \
     }                                                                       \
   };                                                                        \
                                                                             \
@@ -2390,7 +2436,7 @@ namespace crtp_mixins {
       auto& ref_storage = erasure.m_core.ref_storage;                       \
     /* Pass the `m_erasure` by value in non-owning mode to avoid ODR use. */\
     /* Because the ODR use forces compilers to reserve stack memory. */     \
-      return command.m_invoker(ref_storage, std::forward<Args>(args)...);   \
+      return command.m_invoker(ref_storage, smart_fwd<Args>(args)...);      \
     }                                                                       \
   };
 
@@ -2556,6 +2602,9 @@ namespace crtp_mixins {
   // See <https://github.com/Kim-J-Smith/Embedded-Function/issues/75>.
   template <typename Self, typename Config, bool IsView /*= false*/>
   struct assignment_self_clear {
+    static_assert(!IsView,
+      EMBED_DETAIL_REPORT_IE("`assignment_self_clear` should not be used in view mode."));
+
     assignment_self_clear()                             = default;
     ~assignment_self_clear()                            = default;
     assignment_self_clear(const assignment_self_clear&) = default;
@@ -2575,31 +2624,30 @@ namespace crtp_mixins {
     }
   };
 
-  template <typename Self, typename Config>
-  struct assignment_self_clear<Self, Config, /*IsView =*/ true>
-  { EMBED_DETAIL_ALL_DEFAULT(assignment_self_clear) };
+  // Used in the constructor of `member_variable_impl`.
+  namespace init {
+    struct one_byte {};
+    struct nothing {};
+  }
 
   // Implement the member variables. Transplant the member variables
   // to the base class to achieve greater flexibility.
-  /// @attention This class must be placed first in the inheritance list; otherwise, there
-  /// will be an out-of-order error when it comes to move constructors and move assignments.
+  /// @attention This class must be placed before `lifetime_operations_impl`
+  /// in the inheritance list; otherwise, there will be an out-of-order error
+  /// when it comes to move constructors and move assignments.
   template <std::size_t Size, std::size_t Align, typename Config, typename Signature>
-  struct EMBED_DETAIL_FORCE_EBO member_variable_impl : public assignment_self_clear<
-    /* Self = */ function<Size, Align, Config, Signature>, Config, Config::isView
-  > {
+  struct member_variable_impl {
     // The `m_erasure` is sometimes uninitialized.
     EMBED_DETAIL_ALL_DEFAULT(member_variable_impl)
 
-    // Zero initialize the `m_erasure` and `m_command`.
-    // The TI 20.2.0 compiler incorrectly rejects constexpr constructors in a base class when
-    // compiling as C++14, so this constructor is made constexpr only under C++20 and later.
-    EMBED_CXX20_CONSTEXPR member_variable_impl(std::nullptr_t) noexcept
-    : m_erasure(erasure_t{}), m_command(command_t{}) {}
-
-    member_variable_impl(std::nullptr_t, std::nullptr_t) noexcept {
-      // Suppress GCC warning: "-Wmaybe-uninitialized" and "-Wuninitialized".
+    // Do nothing in this constructor but suppress GCC warning:
+    // "-Wmaybe-uninitialized" and "-Wuninitialized".
+    member_variable_impl(init::one_byte) noexcept {
       std::memset(&m_erasure, 0, sizeof(char));
     }
+
+    // Do nothing in this constructor.
+    member_variable_impl(init::nothing) noexcept {}
 
     using erasure_t = erasure_type::Erasure<Config::isView, Size, Align>;
     using command_t = command::CommandTable<
@@ -2670,14 +2718,6 @@ namespace crtp_mixins {
       auto& self = static_cast<Self&>(*this);
       self.m_command.destroy(&self.m_erasure);
       self.m_command.set_empty();
-    }
-
-    // Overload the function specifically for the case where nullptr is
-    // passed as a parameter, in order to improve the program's running
-    // efficiency. (Using the `swap` method would be much slower.)
-    core_components_impl& operator=(std::nullptr_t) noexcept {
-      if (!is_empty()) { clear(); }
-      return *this;
     }
 
     // Swap the contents of two function objects. (Inplace mode)
@@ -2772,7 +2812,11 @@ namespace crtp_mixins {
   /// Specialization for owning function wrappers. ( @b IsView = @a false )
   template <std::size_t Buf, std::size_t Align, typename Sig, bool Cp, bool Tr, bool AsNt>
   class EMBED_DETAIL_FORCE_EBO function<Buf, Align, config_package<Cp, false, Tr, AsNt>, Sig> final
-    : protected crtp_mixins::member_variable_impl<
+    : public crtp_mixins::assignment_self_clear<
+        function<Buf, Align, config_package<Cp, false, Tr, AsNt>, Sig>,
+        config_package<Cp, false, Tr, AsNt>, false
+      >,
+      protected crtp_mixins::member_variable_impl<
         Buf, Align, config_package<Cp, false, Tr, AsNt>, Sig
       >,
       public crtp_mixins::core_components_impl<
@@ -2810,9 +2854,11 @@ namespace crtp_mixins {
     template <bool, typename, typename, typename>
     friend struct crtp_mixins::core_components_impl;
 
-    using Cfg            = config_package<Cp, false, Tr, AsNt>;
-    using Base_MemberVar = crtp_mixins::member_variable_impl<Buf, Align, Cfg, Sig>;
-    using Base_CoreCompo = crtp_mixins::core_components_impl</*IsView*/false, Cfg, Sig, function>;
+    using Cfg             = config_package<Cp, false, Tr, AsNt>;
+    using Base_SelfClear  = crtp_mixins::assignment_self_clear<function, Cfg, false>;
+    using Base_MemberVar  = crtp_mixins::member_variable_impl<Buf, Align, Cfg, Sig>;
+    using Base_CoreCompo  = crtp_mixins::core_components_impl</*IsView*/false, Cfg, Sig, function>;
+    using Base_Lifetime   = crtp_mixins::lifetime_operations_impl<false, Cp, Cfg, function>;
 
     using erasure_t = typename Base_MemberVar::erasure_t;
     using command_t = typename Base_MemberVar::command_t;
@@ -2833,17 +2879,59 @@ namespace crtp_mixins {
     static constexpr bool internal_is_copyable = Cp;
 
   public:
+#if EMBED_CXX_VERSION >= 202002L && defined(__cpp_concepts) && __cpp_concepts >= 202002L
+    // No `Base_MemberVar` to avoid redundant clone.
+    function(const function& other) noexcept(Cfg::assertNoThrow)
+      requires std::is_copy_constructible_v<Base_Lifetime>
+    : Base_MemberVar(crtp_mixins::init::nothing{}),
+      Base_CoreCompo(),
+      Base_Lifetime(other)
+    {}
+
+    function& operator=(const function& other) noexcept(Cfg::assertNoThrow)
+      requires std::is_copy_assignable_v<Base_Lifetime>
+    {
+      Base_SelfClear::operator=(other);
+      Base_Lifetime::operator=(other);
+      return *this;
+    }
+#else // ^^^ C++ >= 20 / C++ < 20 vvv
     function(const function&)             = default;
-    function(function&&)                  = default;
     function& operator=(const function&)  = default;
-    function& operator=(function&&)       = default;
+#endif
+
+    // No `Base_MemberVar` to avoid redundant clone.
+    function(function&& other) noexcept(Cfg::assertNoThrow)
+    : Base_MemberVar(crtp_mixins::init::nothing{}),
+      Base_CoreCompo(),
+      Base_Lifetime(std::move(other))
+    {}
+
+    function& operator=(function&& other) noexcept(Cfg::assertNoThrow) {
+      Base_SelfClear::operator=(std::move(other));
+      Base_Lifetime::operator=(std::move(other));
+      return *this;
+    }
 
     ~function() { m_command.destroy(&m_erasure); }
 
     function() noexcept
-    : Base_MemberVar(nullptr, nullptr), Base_CoreCompo(nullptr) {}
+    : Base_MemberVar(crtp_mixins::init::one_byte{}),
+      Base_CoreCompo(nullptr)
+    {}
+
     function(std::nullptr_t) noexcept
-    : Base_MemberVar(nullptr, nullptr), Base_CoreCompo(nullptr) {}
+    : Base_MemberVar(crtp_mixins::init::one_byte{}),
+      Base_CoreCompo(nullptr)
+    {}
+
+    // Overload the function specifically for the case where nullptr is
+    // passed as a parameter, in order to improve the program's running
+    // efficiency. (Using the `swap` method would be much slower.)
+    function& operator=(std::nullptr_t) noexcept {
+      if (!this->is_empty()) { this->clear(); }
+      return *this;
+    }
 
     // Use `placement new` to create new functor during construction. (Copy)
     // From `function<Buffer_small, ...>` to `function<Buffer_big, ...>`.
@@ -2854,7 +2942,7 @@ namespace crtp_mixins {
       )
     function(const function<FSize, FAlign, FCfg, FSig>& other)
       noexcept(is_cfg_noexcept<Cfg>::value && is_cfg_noexcept<FCfg>::value)
-      : Base_MemberVar(nullptr, nullptr)
+      : Base_MemberVar(crtp_mixins::init::one_byte{})
     {
       if (other.is_empty()) {
         m_command.set_empty();
@@ -2872,7 +2960,7 @@ namespace crtp_mixins {
       )
     function(function<FSize, FAlign, FCfg, FSig>&& other)
       noexcept(is_cfg_noexcept<Cfg>::value && is_cfg_noexcept<FCfg>::value)
-      : Base_MemberVar(nullptr, nullptr)
+      : Base_MemberVar(crtp_mixins::init::one_byte{})
     {
       if (other.is_empty()) {
         m_command.set_empty();
@@ -2896,7 +2984,7 @@ namespace crtp_mixins {
       )
     function(Functor&& functor)
       noexcept(std::is_nothrow_constructible<DecFn, Functor>::value)
-      : Base_MemberVar(nullptr, nullptr)
+      : Base_MemberVar(crtp_mixins::init::one_byte{})
     {
       (void)assertions_for_functor<Buf, Cfg, Sig, Functor, Functor&&, erasure_t>{};
 
@@ -3024,8 +3112,6 @@ namespace crtp_mixins {
 
 #endif // C++ >= 26
 
-    using Base_CoreCompo::operator=;
-
     // The return type.
     using result_type = typename unwrap_signature<Sig>::ret;
 
@@ -3103,7 +3189,7 @@ namespace crtp_mixins {
       )
     function(const function<FSize, FAlign, FCfg, FSig>& other)
       noexcept(is_cfg_noexcept<FCfg>::value)
-      : Base_MemberVar(nullptr, nullptr)
+      : Base_MemberVar(crtp_mixins::init::one_byte{})
     {
       aligned_memcpy(&m_erasure, &other.m_erasure, sizeof(erasure_type::ErasureRefStorage));
       aligned_memcpy(&m_command, &other.m_command, sizeof(command_t));
@@ -3136,7 +3222,7 @@ namespace crtp_mixins {
         && is_invocable_using<add_cv_like_sig_t<Tp>&>::value
       )
     EMBED_CXX20_CONSTEXPR function(Functor&& functor EMBED_DETAIL_LIFETIMEBOUND) noexcept
-      : Base_MemberVar(nullptr)
+      : Base_MemberVar()
     {
       (void)assertions_for_functor<Buf, Cfg, Sig, Functor, Functor&&, erasure_t>{};
 
@@ -3150,7 +3236,7 @@ namespace crtp_mixins {
     template <auto Val, typename Fn>
       requires is_invocable_using<const Fn&>::value
     constexpr function(std::constant_wrapper<Val, Fn>) noexcept
-      : Base_MemberVar(nullptr)
+      : Base_MemberVar()
     {
       using Cw = std::constant_wrapper<Val, Fn>;
 
@@ -3168,7 +3254,7 @@ namespace crtp_mixins {
       requires (!std::is_rvalue_reference_v<Obj&&>)
         && is_invocable_using<const Fn&, add_cv_like_sig_t<remove_reference_t<Obj>>&>::value
     constexpr function(std::constant_wrapper<Val, Fn>, Obj&& obj) noexcept
-      : Base_MemberVar(nullptr)
+      : Base_MemberVar()
     {
       using Cw = std::constant_wrapper<Val, Fn>;
 
@@ -3186,7 +3272,7 @@ namespace crtp_mixins {
       requires std::is_convertible_v<Obj*, Obj_cv*>
         && is_invocable_using<const Fn&, Obj_cv*>::value
     constexpr function(std::constant_wrapper<Val, Fn>, Obj* obj) noexcept
-      : Base_MemberVar(nullptr)
+      : Base_MemberVar()
     {
       using Cw = std::constant_wrapper<Val, Fn>;
 
@@ -3204,6 +3290,7 @@ namespace crtp_mixins {
 
 #endif // C++ >= 26
 
+    // Import `= delete` methods.
     using Base_CoreCompo::operator=;
 
     // The return type.
@@ -3735,21 +3822,18 @@ EMBED_NODISCARD auto make_fn(std::constant_wrapper<Val, Fn>) noexcept {
 /// @brief make_fn[13]: Make function from `std::cw<callable>` and `obj`/`&obj`, binding the first parameter.
 /// @return `fn<Auto-Deduction>` or `unique_fn<Auto-Deduction>`
 template <auto Val, typename Fn, typename Tp,
-  bool NoThrow = std::is_nothrow_constructible_v<detail::decay_t<Tp>, Tp&&>>
-EMBED_NODISCARD auto make_fn(std::constant_wrapper<Val, Fn>, Tp&& obj) noexcept(NoThrow) {
-  using namespace detail;
-  using sig_raw = typename is_ebd_fn<decltype(make_fn(std::declval<Fn>()))>::signature;
-  using signature = skip_first_param_sig_t<sig_raw, remove_cvref_t<Fn>>;
-  using Cw = std::constant_wrapper<Val, Fn>;
-  static constexpr std::size_t buffer_size = sizeof(Tp);
-  static constexpr std::size_t alignment = enough_alignment<alignof(Tp)>::value;
-
-  using FnWrapper = conditional_t<
-    std::is_copy_constructible<decay_t<Tp>>::value,
-    ebd::fn<signature, buffer_size, alignment>,
-    ebd::unique_fn<signature, buffer_size, alignment>>;
-
-  return make_function_impl<FnWrapper, NoThrow>(Cw{}, std::forward<Tp>(obj));
+  typename DecTp = detail::decay_t<Tp>,
+  typename Deduction = decltype(make_fn(std::declval<Fn>())),
+  typename RawSignature = typename detail::is_ebd_fn<Deduction>::signature,
+  typename Signature = detail::skip_first_param_sig_t<RawSignature, detail::remove_cvref_t<Fn>>,
+  typename Result = detail::conditional_t<
+    std::is_copy_constructible<DecTp>::value,
+    ebd::fn<Signature, sizeof(DecTp), detail::enough_alignment<alignof(DecTp)>::value>,
+    ebd::unique_fn<Signature, sizeof(DecTp), detail::enough_alignment<alignof(DecTp)>::value>>,
+  bool NoThrow = std::is_nothrow_constructible_v<DecTp, Tp&&>>
+EMBED_NODISCARD Result make_fn(std::constant_wrapper<Val, Fn>, Tp&& obj) noexcept(NoThrow) {
+  return detail::make_function_impl<Result, NoThrow>(
+    std::constant_wrapper<Val, Fn>{}, std::forward<Tp>(obj));
 }
 
 /// @brief make_fn[14]: Make function from `std::cw<callable>` and in-place constructed object.

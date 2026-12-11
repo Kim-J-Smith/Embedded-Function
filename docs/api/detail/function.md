@@ -6,7 +6,7 @@
 
 ## Class Structure
 
-`ebd::detail::function` has two partial specializations, selected by the `isView` flag of `Config`: one for owning wrappers and one for non-owning views. Each specialization declares its mode-specific constructors directly (there are no inheriting constructors), so the overload set depends on `Config::isView`. Storage (`m_erasure`, `m_command`) lives in `crtp_mixins::member_variable_impl`, inherited **protected** and therefore not public. The primary template is only a diagnostic placeholder: every valid instantiation matches one of the partial specializations, and any other `Config` (for example, a type that is not a `config_package`) triggers a `static_assert`.
+`ebd::detail::function` has two partial specializations, selected by the `isView` flag of `Config`: one for owning wrappers and one for non-owning views. Each specialization declares its mode-specific constructors directly (there are no inheriting constructors), so the overload set depends on `Config::isView`. Storage (`m_erasure`, `m_command`) lives in `crtp_mixins::member_variable_impl`, inherited **protected** and therefore not public. The owning specialization additionally inherits `crtp_mixins::assignment_self_clear` directly and publicly to destroy the current callable before assignment. The primary template is only a diagnostic placeholder: every valid instantiation matches one of the partial specializations, and any other `Config` (for example, a type that is not a `config_package`) triggers a `static_assert`.
 
 The inheritance hierarchy (both specializations are `final`; all bases live in `ebd::detail::crtp_mixins`):
 
@@ -15,26 +15,28 @@ graph BT;
   F["function<br/>(owning / view specialization)"]
   MV["member_variable_impl"]
   CC["core_components_impl<br/>(owning / view)"]
-  ASC["assignment_self_clear"]
+  ASC["assignment_self_clear<br/>(owning)"]
   OC["operator_call_impl<br/>(owning / view)"]
   OD["operator_dereference_impl"]
   LO["lifetime_operations_impl<br/>(owning)"]
   M["move_impl"]
   C["copy_impl"]
 
+  F -->|public, owning| ASC
   F -->|protected| MV
   F -->|public| CC
   F -->|public| OC
   F -->|public| OD
   F -->|public, owning| LO
-  MV -->|public| ASC
   LO -->|public| M
   LO -->|public, copyable| C
 ```
 
-`lifetime_operations_impl` exists only in the owning specialization; the view specialization has no lifetime-operations base. `copy_impl` is a base only when `Config::isCopyable` is `true`; a move-only owning wrapper derives from `move_impl` alone.
+`lifetime_operations_impl` and `assignment_self_clear` exist only in the owning specialization; the view specialization has neither. `copy_impl` is a base only when `Config::isCopyable` is `true`; a move-only owning wrapper derives from `move_impl` alone.
 
-The owning specialization also declares its copy/move constructors, copy/move assignments, and destructor directly. Destruction therefore happens in the most-derived class rather than in a CRTP base, so `destroy()` is not called when a constructor throws before the wrapper has been fully initialized.
+The owning specialization also declares its copy/move constructors, copy/move assignments, `operator=(std::nullptr_t)`, and destructor directly. Destruction therefore happens in the most-derived class rather than in a CRTP base, so `destroy()` is not called when a constructor throws before the wrapper has been fully initialized.
+
+`crtp_mixins::member_variable_impl` provides two tag constructors, selected by `crtp_mixins::init::one_byte` and `crtp_mixins::init::nothing`. The former zeroes one byte of the erasure storage to suppress compiler warnings; the latter leaves the storage uninitialized and is used by the owning move constructor and the C++20 and later copy constructor, which immediately construct the callable through `lifetime_operations_impl`.
 
 ## Template Parameters
 
@@ -86,15 +88,16 @@ Creates an empty function wrapper. Owning wrappers only; view wrappers delete bo
 
 ```cpp
 // Owning wrappers
-function(const function& other) = default;
-function(function&& other) = default;
+// Copy constructor: defaulted before C++20, constrained in C++20 and later.
+function(const function& other) noexcept(Config::assertNoThrow);
+function(function&& other) noexcept(Config::assertNoThrow);
 
 // View wrappers: implicitly defined
 function(const function& other);
 function(function&& other);
 ```
 
-Owning wrappers explicitly default these operations; the actual work is performed by the `crtp_mixins::move_impl` and `crtp_mixins::copy_impl` base classes. The copy constructor is available only if `Config::isCopyable` is `true`; for a move-only wrapper it is defined as deleted. View wrappers declare neither, so their copy and move constructors are implicitly defined and trivial.
+Owning wrappers define these constructors directly. The copy constructor is defaulted before C++20 and constrained on the copy-constructibility of `lifetime_operations_impl` in C++20 and later; it is available only if `Config::isCopyable` is `true`. For a move-only wrapper, it is deleted before C++20 and not available in C++20 and later. The move constructor is always available. The move constructor and, in C++20 and later, the copy constructor initialize `member_variable_impl` with `init::nothing` and leave the callable construction to `crtp_mixins::copy_impl` or `crtp_mixins::move_impl`, so the stored callable is constructed directly in the destination erasure storage instead of first copying the whole raw buffer. The pre-C++20 copy constructor is defaulted and copies the raw erasure buffer as part of the base chain. View wrappers declare neither, so their copy and move constructors are implicitly defined and trivial.
 
 #### Destructor
 
@@ -184,31 +187,32 @@ A `static_assert` rejects null `Val` when `Fn` is a (member) function pointer.
 function& operator=(std::nullptr_t) noexcept;
 ```
 
-Assigns a null pointer, clearing the function wrapper. Owning wrappers only (deleted for views).
+Assigns a null pointer, clearing the function wrapper. Owning wrappers only (deleted for views). The owning specialization defines this overload directly and always declares it `noexcept`.
 
 #### Copy Assignment
 
 ```cpp
 // Owning wrappers
-function& operator=(const function& other) = default;
+// Copy assignment: defaulted before C++20, constrained in C++20 and later.
+function& operator=(const function& other) noexcept(Config::assertNoThrow);
 
 // View wrappers: implicitly defined
 function& operator=(const function& other);
 ```
 
-Owning wrappers explicitly default the copy assignment. The `crtp_mixins::assignment_self_clear` base destroys the current callable first, then `crtp_mixins::copy_impl` clones the source. It is available only if `Config::isCopyable` is `true`; for a move-only wrapper it is defined as deleted. View wrappers are always copyable, and their copy assignment is implicitly defined and trivial.
+Owning wrappers define the copy assignment directly. In C++20 and later it is constrained on the copy-assignability of `lifetime_operations_impl`; before C++20 it is defaulted. In both cases `crtp_mixins::assignment_self_clear` destroys the current callable before `crtp_mixins::copy_impl` clones the source. In C++20 and later the implementation does not copy the whole raw erasure buffer; before C++20 the defaulted assignment copies it as part of the base chain. It is available only if `Config::isCopyable` is `true`; for a move-only wrapper, it is deleted before C++20 and not available in C++20 and later. View wrappers are always copyable, and their copy assignment is implicitly defined and trivial.
 
 #### Move Assignment
 
 ```cpp
 // Owning wrappers
-function& operator=(function&& other) = default;
+function& operator=(function&& other) noexcept(Config::assertNoThrow);
 
 // View wrappers: implicitly defined
 function& operator=(function&& other);
 ```
 
-Owning wrappers explicitly default the move assignment. As with copy assignment, `assignment_self_clear` destroys the previous callable before `crtp_mixins::move_impl` transfers the source. View wrappers get an implicitly defined trivial move assignment.
+Owning wrappers define the move assignment directly in all standards. It calls `crtp_mixins::assignment_self_clear` to destroy the previous callable, then `crtp_mixins::move_impl` transfers the source directly into the destination erasure storage; the whole raw erasure buffer is not copied. View wrappers get an implicitly defined trivial move assignment.
 
 ### Invocation
 
