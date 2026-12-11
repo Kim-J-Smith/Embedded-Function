@@ -91,14 +91,6 @@
 # endif
 #endif
 
-#ifndef EMBED_ABI_VISIBILITY
-# if defined(__GNUC__) || defined(__clang__)
-#  define EMBED_ABI_VISIBILITY(x) __attribute__((visibility(#x)))
-# else
-#  define EMBED_ABI_VISIBILITY(x)
-# endif
-#endif
-
 #ifndef EMBED_CXX14_CONSTEXPR
 # if (EMBED_CXX_VERSION >= 201402L && defined(__cpp_constexpr) && __cpp_constexpr >= 201304L)
 #  define EMBED_CXX14_CONSTEXPR constexpr
@@ -334,7 +326,7 @@
 # define EMBED_DETAIL_COLD
 #endif
 
-namespace ebd EMBED_ABI_VISIBILITY(default) {
+namespace ebd {
 namespace detail {
 
 /// @brief Here are some standard traits that are not supported in C++11.
@@ -3968,7 +3960,6 @@ void make_fn(...) { detail::make_fn_log_error<Unused<void(), 0, 8>>(); }
 # undef EMBED_HAS_CXX_ATTRIBUTE
 # undef EMBED_HAS_FEATURE
 # undef EMBED_HAS_INCLUDE
-# undef EMBED_ABI_VISIBILITY
 # undef EMBED_CXX14_CONSTEXPR
 # undef EMBED_CXX20_CONSTEXPR
 # undef EMBED_CXX17_NOEXCEPT_

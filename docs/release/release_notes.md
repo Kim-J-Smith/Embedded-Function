@@ -13,4 +13,4 @@
 - Improved register passing for small trivially copyable types with deleted copy/move constructors by relaxing the internal `is_itanium_trivial_for_calls` based on the Itanium C++ ABI; added `smart_fwd` to avoid hard errors for non-implicitly-movable types. (#295)
 
 **📌 Notes**
-- None.
+- Removed the internal `EMBED_ABI_VISIBILITY` helper macro and the default visibility attribute previously applied to `namespace ebd`. The header no longer overrides the consumer's symbol visibility policy; use build options such as `-fvisibility=hidden` to control exported symbols. The C++ API and object layout are unchanged.
