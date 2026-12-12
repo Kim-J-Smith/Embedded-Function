@@ -896,14 +896,15 @@ inline namespace fn_traits {
   // See <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial-parameters>
   // and <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial>.
   //
-  // Non-conforming: We treat explicit copy/move constructor as deleted here beacuse
-  // `smart_forward_t<T>` is used to take place of the `T&&` in `m_invoker`, which
-  // leads to a copy or move that cannot be optimized by copy or move elision.
+  // Non-conforming: We treat explicit and non-public copy/move constructor as deleted
+  // here because the trivial-for-calls `T` is used to take place of the `T&&` in `m_invoker`,
+  // which leads to a copy or move that cannot be optimized by copy/move elision.
   template <typename T>
   struct is_itanium_trivial_for_calls : public bool_constant<
     std::is_trivially_destructible<T>::value
     && !has_non_trivial_copy_constructor<T>::value
     && !has_non_trivial_move_constructor<T>::value
+    // Explicit copy and move constructors are excluded in argument passing because:
     // 1. Argument passing is a kind of copy-initialization;
     // 2. The candidate functions for it are all the converting constructors of that class;
     // 3. A constructor declared with explicit is not a converting constructor.
