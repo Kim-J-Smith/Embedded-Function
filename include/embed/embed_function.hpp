@@ -853,14 +853,41 @@ inline namespace fn_traits {
   template <typename... Args>
   struct always_false { static constexpr bool value = false; };
 
+  template <typename T, typename Arg>
+  using is_non_trivially_constructible = bool_constant<
+    std::is_constructible<T, Arg>::value
+    && !std::is_trivially_constructible<T, Arg>::value
+  >;
+
+  template <typename T, typename Arg>
+  using is_implicit_constructible = std::is_convertible<Arg, T>;
+
   template <typename T>
-  using is_implicit_copy_constructible = bool_constant<
-    std::is_copy_constructible<T>::value && std::is_convertible<const T&, T>::value
+  using has_non_trivial_copy_constructor = bool_constant<
+    is_non_trivially_constructible<T, T&>::value
+    || is_non_trivially_constructible<T, T const&>::value
+    || is_non_trivially_constructible<T, T volatile&>::value
+    || is_non_trivially_constructible<T, T const volatile&>::value
   >;
 
   template <typename T>
-  using is_implicit_move_constructible = bool_constant<
-    std::is_move_constructible<T>::value && std::is_convertible<T, T>::value
+  using has_non_trivial_move_constructor = bool_constant<
+    is_non_trivially_constructible<T, T &&>::value
+    || is_non_trivially_constructible<T, T const&&>::value
+    || is_non_trivially_constructible<T, T volatile&&>::value
+    || is_non_trivially_constructible<T, T const volatile&&>::value
+  >;
+
+  template <typename T>
+  using has_implicit_copy_or_move_constructor = bool_constant<
+    is_implicit_constructible<T, T&>::value
+    || is_implicit_constructible<T, T const&>::value
+    || is_implicit_constructible<T, T volatile&>::value
+    || is_implicit_constructible<T, T const volatile&>::value
+    || is_implicit_constructible<T, T&&>::value
+    || is_implicit_constructible<T, T const&&>::value
+    || is_implicit_constructible<T, T volatile&&>::value
+    || is_implicit_constructible<T, T const volatile&&>::value
   >;
 
   // A type is considered non-trivial for the purposes of calls if:
@@ -868,16 +895,19 @@ inline namespace fn_traits {
   // * all of its copy and move constructors are deleted.
   // See <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial-parameters>
   // and <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial>.
+  //
+  // Non-conforming: We treat explicit copy/move constructor as deleted here beacuse
+  // `smart_forward_t<T>` is used to take place of the `T&&` in `m_invoker`, which
+  // leads to a copy or move that cannot be optimized by copy or move elision.
   template <typename T>
   struct is_itanium_trivial_for_calls : public bool_constant<
     std::is_trivially_destructible<T>::value
-    && (std::is_trivially_copy_constructible<T>::value || !std::is_copy_constructible<T>::value)
-    && (std::is_trivially_move_constructible<T>::value || !std::is_move_constructible<T>::value)
-    // We treat explicit copy/move constructor as deleted here beacuse:
+    && !has_non_trivial_copy_constructor<T>::value
+    && !has_non_trivial_move_constructor<T>::value
     // 1. Argument passing is a kind of copy-initialization;
     // 2. The candidate functions for it are all the converting constructors of that class;
     // 3. A constructor declared with explicit is not a converting constructor.
-    && (is_implicit_copy_constructible<T>::value || is_implicit_move_constructible<T>::value)
+    && has_implicit_copy_or_move_constructor<T>::value
   > {};
 
   // std::is_trivial is deprecated in C++26. But we need it.
@@ -1134,7 +1164,7 @@ inline namespace fn_traits {
   // is not implicit MoveConstructible. So foward it as `T&` instead of `T&&`.
   template <typename T,
     typename Fwd = smart_forward_t<T>,
-    bool CanMove = is_implicit_move_constructible<Fwd>::value,
+    bool CanMove = is_implicit_constructible<Fwd, Fwd&&>::value,
     bool IsRef = std::is_reference<Fwd>::value,
     typename Ret = conditional_t<IsRef || CanMove, T&&, T&>>
   EMBED_DETAIL_MSVC_INTRINSIC EMBED_INLINE constexpr

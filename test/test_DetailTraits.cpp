@@ -520,6 +520,33 @@ namespace {
         Self& operator=(const Self&)                        = default;
         Self& operator=(Self&&)                             = default;
     };
+
+    int non_trivial_copy_ctor_flag = 0;
+    struct CopyBothTrivialAndNonTrivial {
+        int a;
+        using Self = CopyBothTrivialAndNonTrivial;
+        CopyBothTrivialAndNonTrivial()              = default;
+        ~CopyBothTrivialAndNonTrivial()             = default;
+        CopyBothTrivialAndNonTrivial(Self&&)        = default;
+        CopyBothTrivialAndNonTrivial(const Self&)   = default;
+        Self& operator=(const Self&)                = default;
+        Self& operator=(Self&&)                     = default;
+
+        CopyBothTrivialAndNonTrivial(Self& o) : a(o.a) {
+            non_trivial_copy_ctor_flag = 42;
+        }
+    };
+    struct OneDefaultCopy {
+        int a;
+        using Self = OneDefaultCopy;
+        OneDefaultCopy()                = default;
+        ~OneDefaultCopy()               = default;
+        OneDefaultCopy(Self&&)          = delete; // EXPLICIT
+        OneDefaultCopy(const Self&)     = delete; // EXPLICIT
+        OneDefaultCopy(Self&)           = default; // One Copy Ctor
+        Self& operator=(const Self&)    = default;
+        Self& operator=(Self&&)         = default;
+    };
 }
 TEST(DetailTraits, is_itanium_trivial_for_calls) {
     static_assert(ed::is_itanium_trivial_for_calls<int>::value, "BUG");
@@ -585,5 +612,31 @@ TEST(DetailTraits, is_itanium_trivial_for_calls) {
             [](const ExplicitCopyMoveAndTrivial&) { return 42; };
         ASSERT_EQ(f(ExplicitCopyMoveAndTrivial{}), 42);
 #endif // C++ >= 17
+    }
+
+    static_assert(!std::is_trivially_copyable<CopyBothTrivialAndNonTrivial>::value, "BUG");
+    static_assert(std::is_trivially_copy_constructible<CopyBothTrivialAndNonTrivial>::value, "BUG");
+    static_assert(std::is_trivially_move_constructible<CopyBothTrivialAndNonTrivial>::value, "BUG");
+    static_assert(!ed::is_itanium_trivial_for_calls<CopyBothTrivialAndNonTrivial>::value, "BUG");
+    {
+        ebd::fn<int(CopyBothTrivialAndNonTrivial)> f =
+            [](const CopyBothTrivialAndNonTrivial&) { return 42; };
+        CopyBothTrivialAndNonTrivial obj{};
+        non_trivial_copy_ctor_flag = 0;
+        ASSERT_EQ(f(static_cast<CopyBothTrivialAndNonTrivial const&>(obj)), 42);
+        ASSERT_EQ(non_trivial_copy_ctor_flag, 0);
+    }
+
+    static_assert(std::is_trivially_copyable<OneDefaultCopy>::value, "BUG");
+    static_assert(!std::is_trivially_copy_constructible<OneDefaultCopy>::value, "BUG");
+    static_assert(!std::is_trivially_move_constructible<OneDefaultCopy>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<OneDefaultCopy>::value, "BUG");
+    {
+        ebd::fn<int(OneDefaultCopy)> f =
+            [](const OneDefaultCopy&) { return 42; };
+        OneDefaultCopy obj{};
+        non_trivial_copy_ctor_flag = 0;
+        ASSERT_EQ(f(obj), 42);
+        ASSERT_EQ(non_trivial_copy_ctor_flag, 0);
     }
 }
