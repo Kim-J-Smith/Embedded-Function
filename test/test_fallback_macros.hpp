@@ -35,4 +35,9 @@
 # define EBD_TEST_TRY_BUG__Clang_106660
 #endif
 
+#if 0
+/// TODO: Following up <https://gcc.gnu.org/bugzilla/show_bug.cgi?id=87051>.
+# define EBD_TEST_TRY_BUG__GCC_87051
+#endif
+
 #endif // TEST_FALLBACK_MACRO_HPP_

@@ -615,8 +615,10 @@ TEST(DetailTraits, is_itanium_trivial_for_calls) {
     }
 
     static_assert(!std::is_trivially_copyable<CopyBothTrivialAndNonTrivial>::value, "BUG");
+#if defined(__clang__) || !defined(__GNUC__) || defined(EBD_TEST_TRY_BUG__GCC_87051)
     static_assert(std::is_trivially_copy_constructible<CopyBothTrivialAndNonTrivial>::value, "BUG");
     static_assert(std::is_trivially_move_constructible<CopyBothTrivialAndNonTrivial>::value, "BUG");
+#endif // ^^^ GCC has a bug here
     static_assert(!ed::is_itanium_trivial_for_calls<CopyBothTrivialAndNonTrivial>::value, "BUG");
     {
         ebd::fn<int(CopyBothTrivialAndNonTrivial)> f =
