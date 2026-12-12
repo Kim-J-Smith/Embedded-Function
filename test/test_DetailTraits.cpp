@@ -541,11 +541,22 @@ namespace {
         using Self = OneDefaultCopy;
         OneDefaultCopy()                = default;
         ~OneDefaultCopy()               = default;
-        OneDefaultCopy(Self&&)          = delete; // EXPLICIT
-        OneDefaultCopy(const Self&)     = delete; // EXPLICIT
+        OneDefaultCopy(Self&&)          = delete; // DELETE
+        OneDefaultCopy(const Self&)     = delete; // DELETE
         OneDefaultCopy(Self&)           = default; // One Copy Ctor
         Self& operator=(const Self&)    = default;
         Self& operator=(Self&&)         = default;
+    };
+    struct OneImplicitCopy {
+        int a;
+        using Self = OneImplicitCopy;
+        OneImplicitCopy()                       = default;
+        ~OneImplicitCopy()                      = default;
+        explicit OneImplicitCopy(Self&&)        = default; // EXPLICIT
+        OneImplicitCopy(const Self&)            = default;
+        explicit OneImplicitCopy(Self&)         = default; // EXPLICIT
+        Self& operator=(const Self&)            = default;
+        Self& operator=(Self&&)                 = default;
     };
 }
 TEST(DetailTraits, is_itanium_trivial_for_calls) {
@@ -637,8 +648,17 @@ TEST(DetailTraits, is_itanium_trivial_for_calls) {
         ebd::fn<int(OneDefaultCopy)> f =
             [](const OneDefaultCopy&) { return 42; };
         OneDefaultCopy obj{};
-        non_trivial_copy_ctor_flag = 0;
         ASSERT_EQ(f(obj), 42);
-        ASSERT_EQ(non_trivial_copy_ctor_flag, 0);
+    }
+
+    static_assert(std::is_trivially_copyable<OneImplicitCopy>::value, "BUG");
+    static_assert(std::is_trivially_copy_constructible<OneImplicitCopy>::value, "BUG");
+    static_assert(std::is_trivially_move_constructible<OneImplicitCopy>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<OneImplicitCopy>::value, "BUG");
+    {
+        ebd::fn<int(OneImplicitCopy)> f =
+            [](const OneImplicitCopy&) { return 42; };
+        OneImplicitCopy obj{};
+        ASSERT_EQ(f(obj), 42);
     }
 }

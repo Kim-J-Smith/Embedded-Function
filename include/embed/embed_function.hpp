@@ -866,28 +866,22 @@ inline namespace fn_traits {
   using has_non_trivial_copy_constructor = bool_constant<
     is_non_trivially_constructible<T, T&>::value
     || is_non_trivially_constructible<T, T const&>::value
-    || is_non_trivially_constructible<T, T volatile&>::value
-    || is_non_trivially_constructible<T, T const volatile&>::value
+    || std::is_constructible<T, T volatile&>::value
+    || std::is_constructible<T, T const volatile&>::value
   >;
 
   template <typename T>
   using has_non_trivial_move_constructor = bool_constant<
     is_non_trivially_constructible<T, T &&>::value
     || is_non_trivially_constructible<T, T const&&>::value
-    || is_non_trivially_constructible<T, T volatile&&>::value
-    || is_non_trivially_constructible<T, T const volatile&&>::value
+    || std::is_constructible<T, T volatile&&>::value
+    || std::is_constructible<T, T const volatile&&>::value
   >;
 
+  // `const T&` and other cv-qualified parameters are also implicitly checked.
   template <typename T>
   using has_implicit_copy_or_move_constructor = bool_constant<
-    is_implicit_constructible<T, T&>::value
-    || is_implicit_constructible<T, T const&>::value
-    || is_implicit_constructible<T, T volatile&>::value
-    || is_implicit_constructible<T, T const volatile&>::value
-    || is_implicit_constructible<T, T&&>::value
-    || is_implicit_constructible<T, T const&&>::value
-    || is_implicit_constructible<T, T volatile&&>::value
-    || is_implicit_constructible<T, T const volatile&&>::value
+    is_implicit_constructible<T, T&>::value || is_implicit_constructible<T, T&&>::value
   >;
 
   // A type is considered non-trivial for the purposes of calls if:
@@ -896,10 +890,10 @@ inline namespace fn_traits {
   // See <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial-parameters>
   // and <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial>.
   //
-  // Non-conforming: We treat explicit and non-public copy/move constructor as deleted
-  // here because the trivial-for-calls `T` is used to take place of the `T&&` in `m_invoker`,
+  // Non-conforming: We treat explicit and non-public copy/move constructors as deleted
+  // here because the trivial-for-calls `T` takes the place of the `T&&` in `m_invoker`,
   // which leads to a copy or move that cannot be optimized by copy/move elision.
-  template <typename T>
+  template <typename T, bool IsScalar = std::is_scalar<T>::value>
   struct is_itanium_trivial_for_calls : public bool_constant<
     std::is_trivially_destructible<T>::value
     && !has_non_trivial_copy_constructor<T>::value
@@ -910,6 +904,10 @@ inline namespace fn_traits {
     // 3. A constructor declared with explicit is not a converting constructor.
     && has_implicit_copy_or_move_constructor<T>::value
   > {};
+
+  // Scalar types are trivially destructible and copy/move constructible: skip the checks.
+  template <typename T>
+  struct is_itanium_trivial_for_calls<T, /*IsScalar=*/true> : std::true_type {};
 
   // std::is_trivial is deprecated in C++26. But we need it.
   template <typename T>
