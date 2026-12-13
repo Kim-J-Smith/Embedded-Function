@@ -2667,7 +2667,8 @@ namespace crtp_mixins {
       std::memset(&m_erasure, 0, sizeof(char));
     }
 
-    // Do nothing in this constructor.
+    // Do nothing in this constructor but suppress GCC warning:
+    // "-Wextra": 'base class should be explicitly initialized in the copy constructor'.
     member_variable_impl(init::nothing) noexcept {}
 
     using erasure_t = erasure_type::Erasure<Config::isView, Size, Align>;
