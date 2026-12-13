@@ -520,6 +520,44 @@ namespace {
         Self& operator=(const Self&)                        = default;
         Self& operator=(Self&&)                             = default;
     };
+
+    int non_trivial_copy_ctor_flag = 0;
+    struct CopyBothTrivialAndNonTrivial {
+        int a;
+        using Self = CopyBothTrivialAndNonTrivial;
+        CopyBothTrivialAndNonTrivial()              = default;
+        ~CopyBothTrivialAndNonTrivial()             = default;
+        CopyBothTrivialAndNonTrivial(Self&&)        = default;
+        CopyBothTrivialAndNonTrivial(const Self&)   = default;
+        Self& operator=(const Self&)                = default;
+        Self& operator=(Self&&)                     = default;
+
+        CopyBothTrivialAndNonTrivial(Self& o) : a(o.a) {
+            non_trivial_copy_ctor_flag = 42;
+        }
+    };
+    struct OneDefaultCopy {
+        int a;
+        using Self = OneDefaultCopy;
+        OneDefaultCopy()                = default;
+        ~OneDefaultCopy()               = default;
+        OneDefaultCopy(Self&&)          = delete; // DELETE
+        OneDefaultCopy(const Self&)     = delete; // DELETE
+        OneDefaultCopy(Self&)           = default; // One Copy Ctor
+        Self& operator=(const Self&)    = default;
+        Self& operator=(Self&&)         = default;
+    };
+    struct OneImplicitCopy {
+        int a;
+        using Self = OneImplicitCopy;
+        OneImplicitCopy()                       = default;
+        ~OneImplicitCopy()                      = default;
+        explicit OneImplicitCopy(Self&&)        = default; // EXPLICIT
+        OneImplicitCopy(const Self&)            = default;
+        explicit OneImplicitCopy(Self&)         = default; // EXPLICIT
+        Self& operator=(const Self&)            = default;
+        Self& operator=(Self&&)                 = default;
+    };
 }
 TEST(DetailTraits, is_itanium_trivial_for_calls) {
     static_assert(ed::is_itanium_trivial_for_calls<int>::value, "BUG");
@@ -585,5 +623,42 @@ TEST(DetailTraits, is_itanium_trivial_for_calls) {
             [](const ExplicitCopyMoveAndTrivial&) { return 42; };
         ASSERT_EQ(f(ExplicitCopyMoveAndTrivial{}), 42);
 #endif // C++ >= 17
+    }
+
+    static_assert(!std::is_trivially_copyable<CopyBothTrivialAndNonTrivial>::value, "BUG");
+#if defined(__clang__) || !defined(__GNUC__) || defined(EBD_TEST_TRY_BUG__GCC_87051)
+    static_assert(std::is_trivially_copy_constructible<CopyBothTrivialAndNonTrivial>::value, "BUG");
+    static_assert(std::is_trivially_move_constructible<CopyBothTrivialAndNonTrivial>::value, "BUG");
+#endif // ^^^ GCC has a bug here
+    static_assert(!ed::is_itanium_trivial_for_calls<CopyBothTrivialAndNonTrivial>::value, "BUG");
+    {
+        ebd::fn<int(CopyBothTrivialAndNonTrivial)> f =
+            [](const CopyBothTrivialAndNonTrivial&) { return 42; };
+        CopyBothTrivialAndNonTrivial obj{};
+        non_trivial_copy_ctor_flag = 0;
+        ASSERT_EQ(f(static_cast<CopyBothTrivialAndNonTrivial const&>(obj)), 42);
+        ASSERT_EQ(non_trivial_copy_ctor_flag, 0);
+    }
+
+    static_assert(std::is_trivially_copyable<OneDefaultCopy>::value, "BUG");
+    static_assert(!std::is_trivially_copy_constructible<OneDefaultCopy>::value, "BUG");
+    static_assert(!std::is_trivially_move_constructible<OneDefaultCopy>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<OneDefaultCopy>::value, "BUG");
+    {
+        ebd::fn<int(OneDefaultCopy)> f =
+            [](const OneDefaultCopy&) { return 42; };
+        OneDefaultCopy obj{};
+        ASSERT_EQ(f(obj), 42);
+    }
+
+    static_assert(std::is_trivially_copyable<OneImplicitCopy>::value, "BUG");
+    static_assert(std::is_trivially_copy_constructible<OneImplicitCopy>::value, "BUG");
+    static_assert(std::is_trivially_move_constructible<OneImplicitCopy>::value, "BUG");
+    static_assert(ed::is_itanium_trivial_for_calls<OneImplicitCopy>::value, "BUG");
+    {
+        ebd::fn<int(OneImplicitCopy)> f =
+            [](const OneImplicitCopy&) { return 42; };
+        OneImplicitCopy obj{};
+        ASSERT_EQ(f(obj), 42);
     }
 }
