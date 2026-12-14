@@ -876,7 +876,7 @@ inline namespace fn_traits {
     is_implicit_constructible<T, T&>::value || is_implicit_constructible<T, T&&>::value
   >;
 
-  // A type is considered non-trivial for the purposes of calls if:
+  // A type is considered non-trivial for the purposes of calls in Itanium C++ ABI if:
   // * it has a non-trivial copy constructor, move constructor, or destructor, or
   // * all of its copy and move constructors are deleted.
   // See <https://itanium-cxx-abi.github.io/cxx-abi/abi.html#non-trivial-parameters>
@@ -900,6 +900,13 @@ inline namespace fn_traits {
   // Scalar types are trivially destructible and copy/move constructible: skip the checks.
   template <typename T>
   struct is_itanium_trivial_for_calls<T, /*IsScalar=*/true> : std::true_type {};
+
+  // TODO: It is not accurate to use `is_itanium_trivial_for_calls` here.
+  // A type is considered trivial for the purposes of calls in MSVC C++ ABI if:
+  // * it has at least one non-deleted, trivial copy constructor, and
+  // * it has trivial destructor or its size less than 64 bytes (128 bytes if aarch64).
+  template <typename T>
+  using is_msvc_trivial_for_calls = is_itanium_trivial_for_calls<T>;
 
   // std::is_trivial is deprecated in C++26. But we need it.
   template <typename T>
@@ -1116,13 +1123,18 @@ inline namespace fn_traits {
   struct is_register_passable {
     static constexpr std::size_t obj_size = sizeof(T);
 
-#if defined(_WIN64) && defined(_M_X64) && !defined(_M_ARM64EC)
+#if defined(_MSC_VER) && defined(_WIN64)
+# if defined(_M_X64) && !defined(_M_ARM64EC)
     // See <https://learn.microsoft.com/en-us/cpp/preprocessor/predefined-macros?view=msvc-170>
     // and <https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-180#parameter-passing>.
     static_assert(sizeof(void*) == 8, EMBED_DETAIL_REPORT_IE("sizeof(void*) != 8 in Windows x64."));
     static constexpr bool size_is_ok = obj_size == 1 || obj_size == 2 || obj_size == 4 || obj_size == 8;
-    static constexpr bool value = is_itanium_trivial_for_calls<T>::value && size_is_ok;
-#else
+# else // ^^^ x86_64 / aarch64 vvv
+    // See <https://learn.microsoft.com/en-us/cpp/build/arm64-windows-abi-conventions?view=msvc-180>.
+    static constexpr bool size_is_ok = obj_size <= 2 * sizeof(void*);
+# endif
+    static constexpr bool value = is_msvc_trivial_for_calls<T>::value && size_is_ok;
+#else // ^^^ MSVC C++ ABI / Itanium C++ ABI vvv
     static constexpr bool size_is_ok = obj_size <= 2 * sizeof(void*);
     static constexpr bool value = is_itanium_trivial_for_calls<T>::value && size_is_ok;
 #endif
