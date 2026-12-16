@@ -864,7 +864,7 @@ inline namespace fn_traits {
 
   template <typename T>
   using has_non_trivial_move_constructor = bool_constant<
-    is_non_trivially_constructible<T, T &&>::value
+    is_non_trivially_constructible<T, T&&>::value
     || is_non_trivially_constructible<T, T const&&>::value
     || std::is_constructible<T, T volatile&&>::value
     || std::is_constructible<T, T const volatile&&>::value
@@ -885,7 +885,9 @@ inline namespace fn_traits {
   // Non-conforming: We treat explicit and non-public copy/move constructors as deleted
   // here because the trivial-for-calls `T` takes the place of the `T&&` in `m_invoker`,
   // which leads to a copy or move that cannot be optimized by copy/move elision.
-  template <typename T, bool IsScalar = std::is_scalar<T>::value>
+  //
+  // Preconditions: `T` is complete type, is NOT reference type, and is NOT scalar type. 
+  template <typename T>
   struct is_itanium_trivial_for_calls : public bool_constant<
     std::is_trivially_destructible<T>::value
     && !has_non_trivial_copy_constructor<T>::value
@@ -896,10 +898,6 @@ inline namespace fn_traits {
     // 3. A constructor declared with explicit is not a converting constructor.
     && has_implicit_copy_or_move_constructor<T>::value
   > {};
-
-  // Scalar types are trivially destructible and copy/move constructible: skip the checks.
-  template <typename T>
-  struct is_itanium_trivial_for_calls<T, /*IsScalar=*/true> : std::true_type {};
 
   // TODO: It is not accurate to use `is_itanium_trivial_for_calls` here.
   //       We won't implement this trait alone until there is sufficient
@@ -1121,8 +1119,9 @@ inline namespace fn_traits {
   // MSVC 19.21 and earlier have a bug when using `sizeof(T) <= sizeof(void*)`
   // in `conditional_t`. To work around this issue and facilitate targeted
   // optimization for each platform, we create `is_register_passable`.
-  template <typename T, typename = void>
+  template <typename T, typename = void, bool IsScalar = std::is_scalar<T>::value>
   struct is_register_passable {
+    static_assert(!IsScalar, EMBED_DETAIL_REPORT_IE("IsScalar should be false here"));
     static constexpr std::size_t obj_size = sizeof(T);
 
 #if defined(_MSC_VER) && defined(_WIN64)
@@ -1142,15 +1141,18 @@ inline namespace fn_traits {
 #endif
   };
 
-  // Reference type is sure to be register-passable.
+  // Reference types are sure to be register-passable.
   // Avoid triggering hard error by `sizeof(T&)` or `sizeof(T&&)` when T is an incomplete type.
-  template <typename T> struct is_register_passable<T&, void> : std::true_type {};
-  template <typename T> struct is_register_passable<T&&, void> : std::true_type {};
+  template <typename T> struct is_register_passable<T&, void, false> : std::true_type {};
+  template <typename T> struct is_register_passable<T&&, void, false> : std::true_type {};
+
+  // Scalar types are sure to be register-passable.
+  template <typename T> struct is_register_passable<T, void, /*IsScalar=*/true> : std::true_type {};
 
   // Avoid triggering repeated error messages caused by incompleteness.
   // According to [temp.point]/7, this specialization should only be used in error situations.
-  template <typename T> // use `enable_if_t` as MSVC workaround
-  struct is_register_passable<T, enable_if_t<!is_complete_here<T>()>>
+  template <typename T, bool IsScalar> // use `enable_if_t` as MSVC workaround
+  struct is_register_passable<T, enable_if_t<!is_complete_here<T>()>, IsScalar>
   : std::false_type {};
 
   // Used to choose either perfect forwarding or pass-by-value.

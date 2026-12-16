@@ -560,11 +560,6 @@ namespace {
     };
 }
 TEST(DetailTraits, is_itanium_trivial_for_calls) {
-    static_assert(ed::is_itanium_trivial_for_calls<int>::value, "BUG");
-    static_assert(ed::is_itanium_trivial_for_calls<short>::value, "BUG");
-    static_assert(ed::is_itanium_trivial_for_calls<long>::value, "BUG");
-    static_assert(ed::is_itanium_trivial_for_calls<char>::value, "BUG");
-    static_assert(ed::is_itanium_trivial_for_calls<float>::value, "BUG");
 
     static_assert(!std::is_trivially_copyable<NonTrivial>::value, "BUG");
     static_assert(!ed::is_itanium_trivial_for_calls<NonTrivial>::value, "BUG");
@@ -661,4 +656,28 @@ TEST(DetailTraits, is_itanium_trivial_for_calls) {
         OneImplicitCopy obj{};
         ASSERT_EQ(f(obj), 42);
     }
+}
+
+namespace {
+    enum CStyleEnum {};
+    enum CXXStyleEnum : char {};
+}
+TEST(DetailTraits, is_register_passable) {
+
+    static_assert(ed::is_register_passable<char>::value, "BUG");
+    static_assert(ed::is_register_passable<short>::value, "BUG");
+    static_assert(ed::is_register_passable<int>::value, "BUG");
+    static_assert(ed::is_register_passable<long>::value, "BUG");
+    static_assert(ed::is_register_passable<long long>::value, "BUG");
+    static_assert(ed::is_register_passable<float>::value, "BUG");
+    static_assert(ed::is_register_passable<double>::value, "BUG");
+    static_assert(ed::is_register_passable<signed char>::value, "BUG");
+    static_assert(ed::is_register_passable<unsigned char>::value, "BUG");
+    static_assert(ed::is_register_passable<unsigned short>::value, "BUG");
+    static_assert(ed::is_register_passable<unsigned int>::value, "BUG");
+    static_assert(ed::is_register_passable<unsigned long>::value, "BUG");
+    static_assert(ed::is_register_passable<unsigned long long>::value, "BUG");
+    static_assert(ed::is_register_passable<CStyleEnum>::value, "BUG");
+    static_assert(ed::is_register_passable<CXXStyleEnum>::value, "BUG");
+
 }
