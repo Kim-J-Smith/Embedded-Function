@@ -8,7 +8,7 @@
 - None.
 
 **🛠️ Optimizations and Improvements**
-- None.
+- Refined register-passing detection: `is_register_passable` now selects MSVC or Itanium ABI rules explicitly, distinguishes x64 and ARM64 size limits for MSVC, restricts the MSVC path to `_MSC_VER`, and handles scalar and reference types via dedicated specializations.
 
 **📌 Notes**
 - None.
