@@ -661,9 +661,12 @@ TEST(DetailTraits, is_itanium_trivial_for_calls) {
 namespace {
     enum CStyleEnum {};
     enum CXXStyleEnum : char {};
+    struct OneRegSizeTrivial { void* pad; };
+    struct TwoRegSizeTrivial { void* pad1; void* pad2; };
 }
 TEST(DetailTraits, is_register_passable) {
 
+    // Scalar types
     static_assert(ed::is_register_passable<char>::value, "BUG");
     static_assert(ed::is_register_passable<short>::value, "BUG");
     static_assert(ed::is_register_passable<int>::value, "BUG");
@@ -679,5 +682,29 @@ TEST(DetailTraits, is_register_passable) {
     static_assert(ed::is_register_passable<unsigned long long>::value, "BUG");
     static_assert(ed::is_register_passable<CStyleEnum>::value, "BUG");
     static_assert(ed::is_register_passable<CXXStyleEnum>::value, "BUG");
+    static_assert(ed::is_register_passable<int*>::value, "BUG");
+    static_assert(ed::is_register_passable<int const*>::value, "BUG");
+    static_assert(ed::is_register_passable<int volatile*>::value, "BUG");
+    static_assert(ed::is_register_passable<NonTrivial*>::value, "BUG");
 
+    // Reference types
+    static_assert(ed::is_register_passable<int&>::value, "BUG");
+    static_assert(ed::is_register_passable<int const&>::value, "BUG");
+    static_assert(ed::is_register_passable<int volatile&>::value, "BUG");
+    static_assert(ed::is_register_passable<NonTrivial&>::value, "BUG");
+
+    static_assert(ed::is_register_passable<int&&>::value, "BUG");
+    static_assert(ed::is_register_passable<int const&&>::value, "BUG");
+    static_assert(ed::is_register_passable<int volatile&&>::value, "BUG");
+    static_assert(ed::is_register_passable<NonTrivial&&>::value, "BUG");
+
+    // Trvial and small types
+    static_assert(ed::is_register_passable<NonMovableButTrivial>::value, "BUG");
+    static_assert(!ed::is_register_passable<NonTrivial>::value, "BUG");
+    static_assert(ed::is_register_passable<OneRegSizeTrivial>::value, "BUG");
+#if defined(_MSC_VER) && defined(_WIN64) && defined(_M_X64) && !defined(_M_ARM64EC)
+    static_assert(!ed::is_register_passable<TwoRegSizeTrivial>::value, "BUG");
+#else
+    static_assert(ed::is_register_passable<TwoRegSizeTrivial>::value, "BUG");
+#endif
 }
