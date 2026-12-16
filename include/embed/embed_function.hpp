@@ -902,6 +902,8 @@ inline namespace fn_traits {
   struct is_itanium_trivial_for_calls<T, /*IsScalar=*/true> : std::true_type {};
 
   // TODO: It is not accurate to use `is_itanium_trivial_for_calls` here.
+  //       We won't implement this trait alone until there is sufficient
+  //       evidence to prove that the benefits will be considerable.
   // A type is considered trivial for the purposes of calls in MSVC C++ ABI if:
   // * it has at least one non-deleted, trivial copy constructor, and
   // * it has trivial destructor or its size less than 64 bytes (128 bytes if aarch64).
