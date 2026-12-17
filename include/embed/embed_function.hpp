@@ -2679,7 +2679,9 @@ namespace crtp_mixins {
 
     // Do nothing in this constructor but suppress GCC warning:
     // "-Wmaybe-uninitialized" and "-Wuninitialized".
-    member_variable_impl(init::one_byte) noexcept {
+    // Use `EMBED_INLINE` to avoid missing inlining in GCC.
+    // See <https://github.com/Kim-J-Smith/Embedded-Function/issues/300>.
+    EMBED_INLINE member_variable_impl(init::one_byte) noexcept {
       std::memset(&m_erasure, 0, sizeof(char));
     }
 
