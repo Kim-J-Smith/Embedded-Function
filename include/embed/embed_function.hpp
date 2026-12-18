@@ -2017,17 +2017,17 @@ namespace management {
     }
 
     // Clone trivial type-erased object from `src` to `dst`.
-    template <typename Functor>
+    template <std::size_t CopySize>
     static void trivially_clone(erasure_base_t* dst, erasure_base_t const* src) noexcept {
       // Copying the whole `m_erasure` is unnecessary.
-      aligned_memcpy(static_cast<erasure_t*>(dst), static_cast<erasure_t const*>(src), sizeof(Functor));
+      aligned_memcpy(static_cast<erasure_t*>(dst), static_cast<erasure_t const*>(src), CopySize);
     }
 
     // Move trivial type-erased object from `src` to `dst`.
-    template <typename Functor>
+    template <std::size_t MoveSize>
     static void trivially_move(erasure_base_t* dst, erasure_base_t* src) noexcept {
       // Moving the whole `m_erasure` is unnecessary.
-      aligned_memcpy(static_cast<erasure_t*>(dst), static_cast<erasure_t*>(src), sizeof(Functor));
+      aligned_memcpy(static_cast<erasure_t*>(dst), static_cast<erasure_t*>(src), MoveSize);
     }
 
     // Using when M_erasure is empty.
@@ -2064,7 +2064,8 @@ namespace management {
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
-        static constexpr VTable vtable = {&trivially_clone<Functor>, &trivially_move<Functor>, nullptr};
+        static constexpr VTable vtable =
+          {&trivially_clone<sizeof(Functor)>, &trivially_move<sizeof(Functor)>, nullptr};
         return &vtable;
       }
 
@@ -2072,7 +2073,8 @@ namespace management {
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
-        static constexpr VTable vtable = {nullptr, &trivially_move<Functor>, nullptr};
+        static constexpr VTable vtable =
+          {nullptr, &trivially_move<sizeof(Functor)>, nullptr};
         return &vtable;
       }
 
