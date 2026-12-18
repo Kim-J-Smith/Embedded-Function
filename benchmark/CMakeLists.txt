@@ -70,6 +70,8 @@ elseif(CMAKE_COMPILER_IS_GNUCXX)
     # -Os
     -O2
     # -O3
+    -falign-functions=64
+    -falign-loops=32
   )
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   target_compile_options(
@@ -77,5 +79,7 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     # -Os
     -O2
     # -O3
+    -falign-functions=64
+    -falign-loops=32
   )
 endif()
