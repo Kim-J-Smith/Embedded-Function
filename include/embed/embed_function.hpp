@@ -1936,6 +1936,21 @@ namespace erasure_type {
 // types for objects that implement the behaviour of management.
 namespace management {
 
+  template <typename ErBase, typename Er, std::size_t CopySize>
+  struct TrivialManager {
+    // Clone trivial type-erased object from `src` to `dst`.
+    static void clone(ErBase* dst, ErBase const* src) noexcept {
+      // Copying the whole `m_erasure` is unnecessary.
+      aligned_memcpy(static_cast<Er*>(dst), static_cast<Er const*>(src), CopySize);
+    }
+
+    // Move trivial type-erased object from `src` to `dst`.
+    static void move(ErBase* dst, ErBase* src) noexcept {
+      // Moving the whole `m_erasure` is unnecessary.
+      aligned_memcpy(static_cast<Er*>(dst), static_cast<Er*>(src), CopySize);
+    }
+  };
+
   template <std::size_t Size, std::size_t Align, typename Config>
   struct ManagerImpl {
     using erasure_base_t  = erasure_type::ErasureBase;
@@ -1948,6 +1963,9 @@ namespace management {
     };
 
     using manager_type = VTable const*;
+
+    template <typename Functor>
+    using trivial_manager = TrivialManager<erasure_base_t, erasure_t, sizeof(Functor)>;
 
     // Use placement new to create a type-erased object.
     template <typename Functor, typename Object>
@@ -2016,20 +2034,6 @@ namespace management {
       create<Functor>(dst, src_obj);
     }
 
-    // Clone trivial type-erased object from `src` to `dst`.
-    template <std::size_t CopySize>
-    static void trivially_clone(erasure_base_t* dst, erasure_base_t const* src) noexcept {
-      // Copying the whole `m_erasure` is unnecessary.
-      aligned_memcpy(static_cast<erasure_t*>(dst), static_cast<erasure_t const*>(src), CopySize);
-    }
-
-    // Move trivial type-erased object from `src` to `dst`.
-    template <std::size_t MoveSize>
-    static void trivially_move(erasure_base_t* dst, erasure_base_t* src) noexcept {
-      // Moving the whole `m_erasure` is unnecessary.
-      aligned_memcpy(static_cast<erasure_t*>(dst), static_cast<erasure_t*>(src), MoveSize);
-    }
-
     // Using when M_erasure is empty.
     struct empty {
       static manager_type get_manager() noexcept {
@@ -2065,7 +2069,7 @@ namespace management {
         EMBED_REQUIRES(IsCopyable && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
         static constexpr VTable vtable =
-          {&trivially_clone<sizeof(Functor)>, &trivially_move<sizeof(Functor)>, nullptr};
+          {&trivial_manager<Functor>::clone, &trivial_manager<Functor>::move, nullptr};
         return &vtable;
       }
 
@@ -2074,7 +2078,7 @@ namespace management {
         EMBED_REQUIRES((!IsCopyable) && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
         static constexpr VTable vtable =
-          {nullptr, &trivially_move<sizeof(Functor)>, nullptr};
+          {nullptr, &trivial_manager<Functor>::move, nullptr};
         return &vtable;
       }
 
