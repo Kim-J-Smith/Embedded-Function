@@ -1938,15 +1938,27 @@ namespace management {
 
   template <typename ErBase, bool Nothrow>
   struct VirtualTable {
-    void (*clone) (ErBase*, ErBase const*) EMBED_CXX17_NOEXCEPT_(Nothrow);
-    void (*move) (ErBase*, ErBase*) EMBED_CXX17_NOEXCEPT_(Nothrow);
-    void (*destroy) (ErBase*) EMBED_CXX17_NOEXCEPT_(true);
+# if (EMBED_CXX_VERSION >= 201703L && \
+  defined(__cpp_noexcept_function_type) && __cpp_noexcept_function_type >= 201510L)
+    using clone_method_t = conditional_t<
+      Nothrow, void(*)(ErBase*, ErBase const*) noexcept, void(*)(ErBase*, ErBase const*)>;
+    using move_method_t = conditional_t<
+      Nothrow, void(*)(ErBase*, ErBase*) noexcept, void(*)(ErBase*, ErBase*)>;
+    using destroy_method_t = conditional_t<
+      Nothrow, void(*)(ErBase*) noexcept, void(*)(ErBase*)>;
+#else
+    using clone_method_t = void(*)(ErBase*, ErBase const*);
+    using move_method_t = void(*)(ErBase*, ErBase*);
+    using destroy_method_t = void(*)(ErBase*);
+#endif
+
+    clone_method_t    clone;
+    move_method_t     move;
+    destroy_method_t  destroy;
 
     template <
-      void (*CloneMethod) (ErBase*, ErBase const*) EMBED_CXX17_NOEXCEPT_(Nothrow),
-      void (*MoveMethod) (ErBase*, ErBase*) EMBED_CXX17_NOEXCEPT_(Nothrow),
-      void (*DestroyMethod) (ErBase*) EMBED_CXX17_NOEXCEPT_(true)
-    > static VirtualTable const* get_vtable() noexcept {
+      clone_method_t CloneMethod, move_method_t MoveMethod, destroy_method_t DestroyMethod>
+    static VirtualTable const* get_vtable() noexcept {
       static constexpr VirtualTable vtable = {CloneMethod, MoveMethod, DestroyMethod};
       return &vtable;
     }
@@ -2061,14 +2073,20 @@ namespace management {
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
-        return VTable::template get_vtable<&clone<Functor>, &move<Functor>, &destroy<Functor>>();
+        // Use `ManagerImpl::` to work around GCC 5.1~8.5 bug.
+        return VTable::template get_vtable<
+          &ManagerImpl::clone<Functor>,
+          &ManagerImpl::move<Functor>,
+          &ManagerImpl::destroy<Functor>>();
       }
 
       // Using when the Functor is move-only and not trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
-        return VTable::template get_vtable<nullptr, &move<Functor>, &destroy<Functor>>();
+        // Use `ManagerImpl::` to work around GCC 5.1~8.5 bug.
+        return VTable::template get_vtable<
+          nullptr, &ManagerImpl::move<Functor>, &ManagerImpl::destroy<Functor>>();
       }
 
       // Using when the Functor is copyable and trivially copyable.
