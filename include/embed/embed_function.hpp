@@ -2067,6 +2067,14 @@ namespace management {
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
+#if defined(_MSC_VER) && _MSC_VER >= 1927 && _MSC_VER <= 1935 && !defined(__clang__)
+        auto _msvc_workaround_unused_1 = &ManagerImpl::clone<Functor>;
+        auto _msvc_workaround_unused_2 = &ManagerImpl::move<Functor>;
+        auto _msvc_workaround_unused_3 = &ManagerImpl::destroy<Functor>;
+        (void)_msvc_workaround_unused_1;
+        (void)_msvc_workaround_unused_2;
+        (void)_msvc_workaround_unused_3;
+#endif // ^^^ MSVC 19.27~19.35 workaround: force instantiate these functions.
         // GCC 5.1~8.5 workaround: use `ManagerImpl::` to avoid identifier parse bug.
         return VTable::template get_vtable<
           &ManagerImpl::clone<Functor>,
@@ -2078,6 +2086,12 @@ namespace management {
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
+#if defined(_MSC_VER) && _MSC_VER >= 1927 && _MSC_VER <= 1935 && !defined(__clang__)
+        auto _msvc_workaround_unused_1 = &ManagerImpl::move<Functor>;
+        auto _msvc_workaround_unused_2 = &ManagerImpl::destroy<Functor>;
+        (void)_msvc_workaround_unused_1;
+        (void)_msvc_workaround_unused_2;
+#endif // ^^^ MSVC 19.27~19.35 workaround: force instantiate these functions.
         // GCC 5.1~8.5 workaround: use `ManagerImpl::` to avoid identifier parse bug.
         return VTable::template get_vtable<
           nullptr, &ManagerImpl::move<Functor>, &ManagerImpl::destroy<Functor>>();
