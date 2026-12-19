@@ -211,9 +211,13 @@
 
 # define EMBED_DETAIL_FN_EXPAND(F) \
   EMBED_DETAIL_FN_EXPAND_IMPL(F, ) EMBED_DETAIL_FN_EXPAND_IMPL(F, noexcept)
+# define EMBED_DETAIL_NOEXCEPT_QUALIFIER(signature, nothrow) \
+  ebd::detail::conditional_t<(nothrow), signature noexcept, signature>
 #else
 # define EMBED_DETAIL_FN_EXPAND(F) \
   EMBED_DETAIL_FN_EXPAND_IMPL(F, )
+# define EMBED_DETAIL_NOEXCEPT_QUALIFIER(signature, nothrow) \
+  signature
 #endif
 
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -1936,6 +1940,24 @@ namespace erasure_type {
 // types for objects that implement the behaviour of management.
 namespace management {
 
+  template <typename ErBase, bool Nothrow>
+  struct VirtualTable {
+    // MSVC 19.50 workaround: use `conditional_t<cond, ... noexcept, ...>` instead of `noexcept(cond)`.
+    using clone_method_t    = EMBED_DETAIL_NOEXCEPT_QUALIFIER(void(*)(ErBase*, ErBase const*), Nothrow);
+    using move_method_t     = EMBED_DETAIL_NOEXCEPT_QUALIFIER(void(*)(ErBase*, ErBase*), Nothrow);
+    using destroy_method_t  = EMBED_DETAIL_NOEXCEPT_QUALIFIER(void(*)(ErBase*), true);
+
+    clone_method_t    clone;
+    move_method_t     move;
+    destroy_method_t  destroy;
+
+    template <clone_method_t Cp, move_method_t Mv, destroy_method_t Des>
+    static VirtualTable const* get_vtable() noexcept {
+      static constexpr VirtualTable vtable = {Cp, Mv, Des};
+      return &vtable;
+    }
+  };
+
   template <typename ErBase, typename Er, std::size_t CopySize>
   struct TrivialManager {
     // Clone trivial type-erased object from `src` to `dst`.
@@ -1956,12 +1978,7 @@ namespace management {
     using erasure_base_t  = erasure_type::ErasureBase;
     using erasure_t       = erasure_type::Erasure<Config::isView, Size, Align>;
 
-    struct VTable {
-      void (*clone) (erasure_base_t*, erasure_base_t const*) EMBED_CXX17_NOEXCEPT_(Config::assertNoThrow);
-      void (*move) (erasure_base_t*, erasure_base_t*) EMBED_CXX17_NOEXCEPT_(Config::assertNoThrow);
-      void (*destroy) (erasure_base_t*) EMBED_CXX17_NOEXCEPT_(true);
-    };
-
+    using VTable = VirtualTable<erasure_base_t, Config::assertNoThrow>;
     using manager_type = VTable const*;
 
     template <typename Functor>
@@ -2036,10 +2053,8 @@ namespace management {
 
     // Using when M_erasure is empty.
     struct empty {
-      static manager_type get_manager() noexcept {
-        static constexpr VTable vtable = {nullptr, nullptr, nullptr};
-        return &vtable;
-      }
+      static manager_type get_manager() noexcept
+      { return VTable::template get_vtable<nullptr, nullptr, nullptr>(); }
     };
 
     // Using when Config::isView == false.
@@ -2052,34 +2067,49 @@ namespace management {
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
-        static constexpr VTable vtable = {&clone<Functor>, &move<Functor>, &destroy<Functor>};
-        return &vtable;
+#if defined(_MSC_VER) && _MSC_VER >= 1927 && _MSC_VER <= 1935 && !defined(__clang__)
+        auto _msvc_workaround_unused_1 = &ManagerImpl::clone<Functor>;
+        auto _msvc_workaround_unused_2 = &ManagerImpl::move<Functor>;
+        auto _msvc_workaround_unused_3 = &ManagerImpl::destroy<Functor>;
+        (void)_msvc_workaround_unused_1;
+        (void)_msvc_workaround_unused_2;
+        (void)_msvc_workaround_unused_3;
+#endif // ^^^ MSVC 19.27~19.35 workaround: force instantiate these functions.
+        // GCC 5.1~8.5 workaround: use `ManagerImpl::` to avoid identifier parse bug.
+        return VTable::template get_vtable<
+          &ManagerImpl::clone<Functor>,
+          &ManagerImpl::move<Functor>,
+          &ManagerImpl::destroy<Functor>>();
       }
 
       // Using when the Functor is move-only and not trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
-        static constexpr VTable vtable = {nullptr, &move<Functor>, &destroy<Functor>};
-        return &vtable;
+#if defined(_MSC_VER) && _MSC_VER >= 1927 && _MSC_VER <= 1935 && !defined(__clang__)
+        auto _msvc_workaround_unused_1 = &ManagerImpl::move<Functor>;
+        auto _msvc_workaround_unused_2 = &ManagerImpl::destroy<Functor>;
+        (void)_msvc_workaround_unused_1;
+        (void)_msvc_workaround_unused_2;
+#endif // ^^^ MSVC 19.27~19.35 workaround: force instantiate these functions.
+        // GCC 5.1~8.5 workaround: use `ManagerImpl::` to avoid identifier parse bug.
+        return VTable::template get_vtable<
+          nullptr, &ManagerImpl::move<Functor>, &ManagerImpl::destroy<Functor>>();
       }
 
       // Using when the Functor is copyable and trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
-        static constexpr VTable vtable =
-          {&trivial_manager<Functor>::clone, &trivial_manager<Functor>::move, nullptr};
-        return &vtable;
+        return VTable::template get_vtable<
+          &trivial_manager<Functor>::clone, &trivial_manager<Functor>::move, nullptr>();
       }
 
       // Using when the Functor is move-only and trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
-        static constexpr VTable vtable =
-          {nullptr, &trivial_manager<Functor>::move, nullptr};
-        return &vtable;
+        return VTable::template get_vtable<nullptr, &trivial_manager<Functor>::move, nullptr>();
       }
 
     }; // end inplace
@@ -3987,6 +4017,7 @@ void make_fn(...) { detail::make_fn_log_error<Unused<void(), 0, 8>>(); }
 
 #undef EMBED_DETAIL_FN_EXPAND
 #undef EMBED_DETAIL_FN_EXPAND_IMPL
+#undef EMBED_DETAIL_NOEXCEPT_QUALIFIER
 #undef EMBED_DETAIL_FORCE_EBO
 #undef EMBED_DETAIL_VIRTUAL_INHERITANCE
 #undef EMBED_DETAIL_ALL_DEFAULT
