@@ -1936,22 +1936,6 @@ namespace erasure_type {
 // types for objects that implement the behaviour of management.
 namespace management {
 
-  template <typename ErBase, bool Nothrow>
-  struct VirtualTable {
-    void (*clone) (ErBase*, ErBase const*) EMBED_CXX17_NOEXCEPT_(Nothrow);
-    void (*move) (ErBase*, ErBase*) EMBED_CXX17_NOEXCEPT_(Nothrow);
-    void (*destroy) (ErBase*) EMBED_CXX17_NOEXCEPT_(true);
-
-    template <
-      void (*CloneMethod) (ErBase*, ErBase const*) EMBED_CXX17_NOEXCEPT_(Nothrow),
-      void (*MoveMethod) (ErBase*, ErBase*) EMBED_CXX17_NOEXCEPT_(Nothrow),
-      void (*DestroyMethod) (ErBase*) EMBED_CXX17_NOEXCEPT_(true)
-    > static VirtualTable const* get_vtable() noexcept {
-      static constexpr VirtualTable vtable = {CloneMethod, MoveMethod, DestroyMethod};
-      return &vtable;
-    }
-  };
-
   template <typename ErBase, typename Er, std::size_t CopySize>
   struct TrivialManager {
     // Clone trivial type-erased object from `src` to `dst`.
@@ -1972,7 +1956,12 @@ namespace management {
     using erasure_base_t  = erasure_type::ErasureBase;
     using erasure_t       = erasure_type::Erasure<Config::isView, Size, Align>;
 
-    using VTable = VirtualTable<erasure_base_t, Config::assertNoThrow>;
+    struct VTable {
+      void (*clone) (erasure_base_t*, erasure_base_t const*) EMBED_CXX17_NOEXCEPT_(Config::assertNoThrow);
+      void (*move) (erasure_base_t*, erasure_base_t*) EMBED_CXX17_NOEXCEPT_(Config::assertNoThrow);
+      void (*destroy) (erasure_base_t*) EMBED_CXX17_NOEXCEPT_(true);
+    };
+
     using manager_type = VTable const*;
 
     template <typename Functor>
@@ -2047,8 +2036,10 @@ namespace management {
 
     // Using when M_erasure is empty.
     struct empty {
-      static manager_type get_manager() noexcept
-      { return VTable::template get_vtable<nullptr, nullptr, nullptr>(); }
+      static manager_type get_manager() noexcept {
+        static constexpr VTable vtable = {nullptr, nullptr, nullptr};
+        return &vtable;
+      }
     };
 
     // Using when Config::isView == false.
@@ -2061,29 +2052,34 @@ namespace management {
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
-        return VTable::template get_vtable<&clone<Functor>, &move<Functor>, &destroy<Functor>>();
+        static constexpr VTable vtable = {&clone<Functor>, &move<Functor>, &destroy<Functor>};
+        return &vtable;
       }
 
       // Using when the Functor is move-only and not trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
-        return VTable::template get_vtable<nullptr, &move<Functor>, &destroy<Functor>>();
+        static constexpr VTable vtable = {nullptr, &move<Functor>, &destroy<Functor>};
+        return &vtable;
       }
 
       // Using when the Functor is copyable and trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
-        return VTable::template get_vtable<
-          &trivial_manager<Functor>::clone, &trivial_manager<Functor>::move, nullptr>();
+        static constexpr VTable vtable =
+          {&trivial_manager<Functor>::clone, &trivial_manager<Functor>::move, nullptr};
+        return &vtable;
       }
 
       // Using when the Functor is move-only and trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
-        return VTable::template get_vtable<nullptr, &trivial_manager<Functor>::move, nullptr>();
+        static constexpr VTable vtable =
+          {nullptr, &trivial_manager<Functor>::move, nullptr};
+        return &vtable;
       }
 
     }; // end inplace
