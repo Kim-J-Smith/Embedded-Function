@@ -12,6 +12,7 @@
 - Force-inlined `member_variable_impl(init::one_byte)` with `EMBED_INLINE` to prevent missed inlining in GCC, improving construction performance. (#300)
 - Enabled `-falign-functions=64` and `-falign-loops=32` for GCC and Clang benchmark builds to align function and loop entry points and reduce benchmark variance.
 - Eliminated redundant vtable functions for trivially copyable callables: trivial copy and move now share a single implementation via `TrivialManager` keyed by storage layout and `sizeof(Functor)`, reducing ROM footprint.
+- Centralized manager vtable construction into a shared `management::VirtualTable<ErBase, Nothrow>` with a `get_vtable<Cp, Mv, Des>()` factory, so identical vtables are emitted once per unique function-pointer combination instead of per `ManagerImpl` instantiation, removing redundant vtable instances. The implementation works around some MSVC and GCC compiler bugs while remaining valid C++11.
 
 **📌 Notes**
 - None.
