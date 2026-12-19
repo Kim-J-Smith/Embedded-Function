@@ -211,9 +211,13 @@
 
 # define EMBED_DETAIL_FN_EXPAND(F) \
   EMBED_DETAIL_FN_EXPAND_IMPL(F, ) EMBED_DETAIL_FN_EXPAND_IMPL(F, noexcept)
+# define EMBED_DETAIL_NOEXCEPT_QUALIFIER(signature, nothrow) \
+  ebd::detail::conditional_t<(nothrow), signature noexcept, signature>
 #else
 # define EMBED_DETAIL_FN_EXPAND(F) \
   EMBED_DETAIL_FN_EXPAND_IMPL(F, )
+# define EMBED_DETAIL_NOEXCEPT_QUALIFIER(signature, nothrow) \
+  signature
 #endif
 
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -1938,28 +1942,18 @@ namespace management {
 
   template <typename ErBase, bool Nothrow>
   struct VirtualTable {
-# if (EMBED_CXX_VERSION >= 201703L && \
-  defined(__cpp_noexcept_function_type) && __cpp_noexcept_function_type >= 201510L)
-    using clone_method_t = conditional_t<
-      Nothrow, void(*)(ErBase*, ErBase const*) noexcept, void(*)(ErBase*, ErBase const*)>;
-    using move_method_t = conditional_t<
-      Nothrow, void(*)(ErBase*, ErBase*) noexcept, void(*)(ErBase*, ErBase*)>;
-    using destroy_method_t = conditional_t<
-      Nothrow, void(*)(ErBase*) noexcept, void(*)(ErBase*)>;
-#else
-    using clone_method_t = void(*)(ErBase*, ErBase const*);
-    using move_method_t = void(*)(ErBase*, ErBase*);
-    using destroy_method_t = void(*)(ErBase*);
-#endif
+    // Use `conditional_t` instead of `noexcept(cond)` to work around MSVC 19.50 bug.
+    using clone_method_t    = EMBED_DETAIL_NOEXCEPT_QUALIFIER(void(*)(ErBase*, ErBase const*), Nothrow);
+    using move_method_t     = EMBED_DETAIL_NOEXCEPT_QUALIFIER(void(*)(ErBase*, ErBase*), Nothrow);
+    using destroy_method_t  = EMBED_DETAIL_NOEXCEPT_QUALIFIER(void(*)(ErBase*), true);
 
     clone_method_t    clone;
     move_method_t     move;
     destroy_method_t  destroy;
 
-    template <
-      clone_method_t CloneMethod, move_method_t MoveMethod, destroy_method_t DestroyMethod>
+    template <clone_method_t Cp, move_method_t Mv, destroy_method_t Des>
     static VirtualTable const* get_vtable() noexcept {
-      static constexpr VirtualTable vtable = {CloneMethod, MoveMethod, DestroyMethod};
+      static constexpr VirtualTable vtable = {Cp, Mv, Des};
       return &vtable;
     }
   };
@@ -2073,20 +2067,25 @@ namespace management {
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
-        // Use `ManagerImpl::` to work around GCC 5.1~8.5 bug.
-        return VTable::template get_vtable<
-          &ManagerImpl::clone<Functor>,
-          &ManagerImpl::move<Functor>,
-          &ManagerImpl::destroy<Functor>>();
+        // GCC 5.1~8.5 workaround: use `ManagerImpl::` to avoid identifier parse bug.
+        // MSVC 19.27~19.35 workaround: use temporary variables to avoid identifier parse bug.
+        // NOTE: these two compiler bugs are totally different.
+        static constexpr auto cp = &ManagerImpl::clone<Functor>;
+        static constexpr auto mv = &ManagerImpl::move<Functor>;
+        static constexpr auto des = &ManagerImpl::destroy<Functor>;
+        return VTable::template get_vtable<cp, mv, des>();
       }
 
       // Using when the Functor is move-only and not trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
-        // Use `ManagerImpl::` to work around GCC 5.1~8.5 bug.
-        return VTable::template get_vtable<
-          nullptr, &ManagerImpl::move<Functor>, &ManagerImpl::destroy<Functor>>();
+        // GCC 5.1~8.5 workaround: use `ManagerImpl::` to avoid identifier parse bug.
+        // MSVC 19.27~19.35 workaround: use temporary variables to avoid identifier parse bug.
+        // NOTE: these two compiler bugs are totally different.
+        static constexpr auto mv = &ManagerImpl::move<Functor>;
+        static constexpr auto des = &ManagerImpl::destroy<Functor>;
+        return VTable::template get_vtable<nullptr, mv, des>();
       }
 
       // Using when the Functor is copyable and trivially copyable.
@@ -4009,6 +4008,7 @@ void make_fn(...) { detail::make_fn_log_error<Unused<void(), 0, 8>>(); }
 
 #undef EMBED_DETAIL_FN_EXPAND
 #undef EMBED_DETAIL_FN_EXPAND_IMPL
+#undef EMBED_DETAIL_NOEXCEPT_QUALIFIER
 #undef EMBED_DETAIL_FORCE_EBO
 #undef EMBED_DETAIL_VIRTUAL_INHERITANCE
 #undef EMBED_DETAIL_ALL_DEFAULT
