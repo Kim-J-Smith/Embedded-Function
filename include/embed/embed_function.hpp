@@ -1942,7 +1942,7 @@ namespace management {
 
   template <typename ErBase, bool Nothrow>
   struct VirtualTable {
-    // Use `conditional_t` instead of `noexcept(cond)` to work around MSVC 19.50 bug.
+    // MSVC 19.50 workaround: use `conditional_t<cond, ... noexcept, ...>` instead of `noexcept(cond)`.
     using clone_method_t    = EMBED_DETAIL_NOEXCEPT_QUALIFIER(void(*)(ErBase*, ErBase const*), Nothrow);
     using move_method_t     = EMBED_DETAIL_NOEXCEPT_QUALIFIER(void(*)(ErBase*, ErBase*), Nothrow);
     using destroy_method_t  = EMBED_DETAIL_NOEXCEPT_QUALIFIER(void(*)(ErBase*), true);
