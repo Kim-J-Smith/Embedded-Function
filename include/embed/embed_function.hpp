@@ -2068,12 +2068,10 @@ namespace management {
         EMBED_REQUIRES(IsCopyable && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
         // GCC 5.1~8.5 workaround: use `ManagerImpl::` to avoid identifier parse bug.
-        // MSVC 19.27~19.35 workaround: use temporary variables to avoid identifier parse bug.
-        // NOTE: these two compiler bugs are totally different.
-        static constexpr auto cp = &ManagerImpl::clone<Functor>;
-        static constexpr auto mv = &ManagerImpl::move<Functor>;
-        static constexpr auto des = &ManagerImpl::destroy<Functor>;
-        return VTable::template get_vtable<cp, mv, des>();
+        return VTable::template get_vtable<
+          &ManagerImpl::clone<Functor>,
+          &ManagerImpl::move<Functor>,
+          &ManagerImpl::destroy<Functor>>();
       }
 
       // Using when the Functor is move-only and not trivially copyable.
@@ -2081,11 +2079,8 @@ namespace management {
         EMBED_REQUIRES((!IsCopyable) && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
         // GCC 5.1~8.5 workaround: use `ManagerImpl::` to avoid identifier parse bug.
-        // MSVC 19.27~19.35 workaround: use temporary variables to avoid identifier parse bug.
-        // NOTE: these two compiler bugs are totally different.
-        static constexpr auto mv = &ManagerImpl::move<Functor>;
-        static constexpr auto des = &ManagerImpl::destroy<Functor>;
-        return VTable::template get_vtable<nullptr, mv, des>();
+        return VTable::template get_vtable<
+          nullptr, &ManagerImpl::move<Functor>, &ManagerImpl::destroy<Functor>>();
       }
 
       // Using when the Functor is copyable and trivially copyable.
