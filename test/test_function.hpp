@@ -308,3 +308,7 @@ struct ebd_test_great_alignment {
     alignas(128) int a;
     int operator()() { return a + 42; }
 };
+
+union ebd_test_union_callable {
+    int operator()() const noexcept { return 42; }
+};

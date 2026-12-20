@@ -3607,7 +3607,7 @@ EMBED_TEMPLATE(
 )
   EMBED_REQUIRES(
     // [Require] Functor cannot be the function pointer or pointer to member function.
-    std::is_class<Class>::value
+    (std::is_class<Class>::value || std::is_union<Class>::value)
     // [Require] Functor must be copyable.
     && std::is_copy_constructible<Functor>::value
     // [Require] First template argument must be signature.

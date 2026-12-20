@@ -1,5 +1,5 @@
 **🔧 Fixed Bugs**
-- None.
+- Fixed a hard error when calling `make_fn<Signature>(union_callable)`: the functor requirement now accepts union types in addition to class types.
 
 **⚠️ Breaking Changes**
 - None.
