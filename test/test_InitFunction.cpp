@@ -1659,3 +1659,42 @@ TEST(InitFunction, IncompleteTypeForClangBuiltin) {
         ebd::__safe_fn<void(std::vector<Issue287Pad<3>>)> f2; (void)f2;
     }
 }
+
+// InitFunction[56]
+TEST(InitFunction, UnionCallablesWithMakeFnSignature) {
+    {
+        auto f = ebd::make_fn<int()>(ebd_test_union_callable{});
+        ASSERT_EQ(f(), 42);
+    }
+    {
+        ebd::fn<int()> f1 = ebd_test_union_callable{};
+        ASSERT_EQ(f1(), 42);
+        auto f2 = ebd::make_fn<ebd::fn>(ebd_test_union_callable{});
+        ASSERT_EQ(f2(), 42);
+    }
+    {
+        ebd::unique_fn<int()> f1 = ebd_test_union_callable{};
+        ASSERT_EQ(f1(), 42);
+        auto f2 = ebd::make_fn<ebd::unique_fn>(ebd_test_union_callable{});
+        ASSERT_EQ(f2(), 42);
+    }
+    {
+        ebd::classic_fn<int()> f1 = ebd_test_union_callable{};
+        ASSERT_EQ(f1(), 42);
+        auto f2 = ebd::make_fn<ebd::classic_fn>(ebd_test_union_callable{});
+        ASSERT_EQ(f2(), 42);
+    }
+    {
+        ebd::__safe_fn<int()> f1 = ebd_test_union_callable{};
+        ASSERT_EQ(f1(), 42);
+        auto f2 = ebd::make_fn<ebd::__safe_fn>(ebd_test_union_callable{});
+        ASSERT_EQ(f2(), 42);
+    }
+    {
+        ebd_test_union_callable obj{};
+        ebd::fn_ref<int()> f1 = obj;
+        ASSERT_EQ(f1(), 42);
+        auto f2 = ebd::make_fn<ebd::fn_ref>(obj);
+        ASSERT_EQ(f2(), 42);
+    }
+}
