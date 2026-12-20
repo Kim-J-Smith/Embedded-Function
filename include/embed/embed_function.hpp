@@ -2679,12 +2679,16 @@ namespace crtp_mixins {
     // The `m_erasure` is sometimes uninitialized.
     EMBED_DETAIL_ALL_DEFAULT(member_variable_storage)
 
-    // Suppress GCC warning: "-Wmaybe-uninitialized" and "-Wuninitialized".
+    // Do nothing in this constructor but suppress GCC warning:
+    // "-Wmaybe-uninitialized" and "-Wuninitialized".
     // Use `EMBED_INLINE` to avoid missing inlining in GCC.
     // See <https://github.com/Kim-J-Smith/Embedded-Function/issues/300>.
-    EMBED_INLINE void init_one_byte_of_storage() noexcept {
-      std::memset(&m_erasure, 0, sizeof(char));
-    }
+    EMBED_INLINE member_variable_storage(init::one_byte) noexcept
+    { std::memset(&m_erasure, 0, sizeof(char)); }
+
+    // Do nothing in this constructor but suppress GCC warning:
+    // "-Wextra": 'base class should be explicitly initialized in the copy constructor'.
+    member_variable_storage(init::nothing) noexcept {}
 
     using erasure_t = erasure_type::Erasure<Config::isView, Size, Align>;
     using command_t = command::CommandTable<
@@ -2735,17 +2739,13 @@ namespace crtp_mixins {
     member_variable_impl()  = default;
     ~member_variable_impl() = default;
 
-    // Do nothing in this constructor.
-    EMBED_INLINE member_variable_impl(init::one_byte) noexcept
-    { this->init_one_byte_of_storage(); }
-
-    // Do nothing in this constructor but suppress GCC warning:
-    // "-Wextra": 'base class should be explicitly initialized in the copy constructor'.
-    member_variable_impl(init::nothing) noexcept {}
+    // Do nothing in these constructors.
+    EMBED_INLINE member_variable_impl(init::one_byte ob) noexcept : Base_Storage(ob) {}
+    member_variable_impl(init::nothing nt) noexcept : Base_Storage(nt) {}
 
     // Do nothing in these copy/move constructor/assignment to avoid redundant clone.
-    member_variable_impl(const member_variable_impl&)             noexcept {}
-    member_variable_impl(member_variable_impl&&)                  noexcept {}
+    member_variable_impl(const member_variable_impl&) noexcept    : Base_Storage(init::nothing{}) {}
+    member_variable_impl(member_variable_impl&&) noexcept         : Base_Storage(init::nothing{}) {}
     member_variable_impl& operator=(const member_variable_impl&)  noexcept { return *this; }
     member_variable_impl& operator=(member_variable_impl&&)       noexcept { return *this; }
   };
@@ -2753,15 +2753,12 @@ namespace crtp_mixins {
   template <std::size_t Size, std::size_t Align, typename Cfg, typename Sig>
   struct member_variable_impl</*IsView=*/ true, Size, Align, Cfg, Sig>
       : member_variable_storage<Size, Align, Cfg, Sig> {
+    using Base_Storage = member_variable_storage<Size, Align, Cfg, Sig>;
     EMBED_DETAIL_ALL_DEFAULT(member_variable_impl)
 
-    // Do nothing in this constructor.
-    EMBED_INLINE member_variable_impl(init::one_byte) noexcept
-    { this->init_one_byte_of_storage(); }
-
-    // Do nothing in this constructor but suppress GCC warning:
-    // "-Wextra": 'base class should be explicitly initialized in the copy constructor'.
-    member_variable_impl(init::nothing) noexcept {}
+    // Do nothing in these constructors.
+    EMBED_INLINE member_variable_impl(init::one_byte ob) noexcept : Base_Storage(ob) {}
+    member_variable_impl(init::nothing nt) noexcept : Base_Storage(nt) {}
   };
 
   /// @brief Implement core components for function wrapper.
