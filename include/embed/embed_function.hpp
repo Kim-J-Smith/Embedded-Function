@@ -2543,7 +2543,7 @@ namespace crtp_mixins {
       auto&& other = static_cast<Self&&>(other_raw);
 
       if (this != std::addressof(other_raw)) {
-        // Self-destroy already done in `crtp_mixins::assignment_self_clear`.
+        self.m_command.destroy(&self.m_erasure);
         self.m_command.set_empty(); // Keep `self` empty if `move` throws.
 
         other.m_command.move(&self.m_erasure, &other.m_erasure);
@@ -2579,7 +2579,7 @@ namespace crtp_mixins {
       auto& other = static_cast<const Self&>(other_raw);
 
       if (this != std::addressof(other_raw)) {
-        // Self-destroy already done in `crtp_mixins::assignment_self_clear`.
+        self.m_command.destroy(&self.m_erasure);
         self.m_command.set_empty(); // Keep `self` empty if `clone` throws.
 
         other.m_command.clone(&self.m_erasure, &other.m_erasure);
@@ -2668,62 +2668,23 @@ namespace crtp_mixins {
     }
   };
 
-  // The self-clear must happen before the default copy/move assignment in
-  // `member_variable_impl`; otherwise the assignment would overwrite
-  // `self.m_command` first, and the subsequent clear would destroy the
-  // newly assigned state.
-  // See <https://github.com/Kim-J-Smith/Embedded-Function/issues/75>.
-  template <typename Self, typename Config, bool IsView /*= false*/>
-  struct assignment_self_clear {
-    static_assert(!IsView,
-      EMBED_DETAIL_REPORT_IE("`assignment_self_clear` should not be used in view mode."));
-
-    assignment_self_clear()                             = default;
-    ~assignment_self_clear()                            = default;
-    assignment_self_clear(const assignment_self_clear&) = default;
-    assignment_self_clear(assignment_self_clear&&)      = default;
-
-    assignment_self_clear& // Destroy the callable object in `m_erasure` before copy assignment.
-    operator=(const assignment_self_clear& other_raw) noexcept(Config::assertNoThrow) {
-      auto& self = static_cast<Self&>(*this);
-      if (this != std::addressof(other_raw)) { self.m_command.destroy(&self.m_erasure); }
-      return *this;
-    }
-    assignment_self_clear& // Destroy the callable object in `m_erasure` before move assignment.
-    operator=(assignment_self_clear&& other_raw) noexcept(Config::assertNoThrow) {
-      auto& self = static_cast<Self&>(*this);
-      if (this != std::addressof(other_raw)) { self.m_command.destroy(&self.m_erasure); }
-      return *this;
-    }
-  };
-
   // Used in the constructor of `member_variable_impl`.
   namespace init {
     struct one_byte {};
     struct nothing {};
   }
 
-  // Implement the member variables. Transplant the member variables
-  // to the base class to achieve greater flexibility.
-  /// @attention This class must be placed before `lifetime_operations_impl`
-  /// in the inheritance list; otherwise, there will be an out-of-order error
-  /// when it comes to move constructors and move assignments.
   template <std::size_t Size, std::size_t Align, typename Config, typename Signature>
-  struct member_variable_impl {
+  struct member_variable_storage {
     // The `m_erasure` is sometimes uninitialized.
-    EMBED_DETAIL_ALL_DEFAULT(member_variable_impl)
+    EMBED_DETAIL_ALL_DEFAULT(member_variable_storage)
 
-    // Do nothing in this constructor but suppress GCC warning:
-    // "-Wmaybe-uninitialized" and "-Wuninitialized".
+    // Suppress GCC warning: "-Wmaybe-uninitialized" and "-Wuninitialized".
     // Use `EMBED_INLINE` to avoid missing inlining in GCC.
     // See <https://github.com/Kim-J-Smith/Embedded-Function/issues/300>.
-    EMBED_INLINE member_variable_impl(init::one_byte) noexcept {
+    EMBED_INLINE void init_one_byte_of_storage() noexcept {
       std::memset(&m_erasure, 0, sizeof(char));
     }
-
-    // Do nothing in this constructor but suppress GCC warning:
-    // "-Wextra": 'base class should be explicitly initialized in the copy constructor'.
-    member_variable_impl(init::nothing) noexcept {}
 
     using erasure_t = erasure_type::Erasure<Config::isView, Size, Align>;
     using command_t = command::CommandTable<
@@ -2763,6 +2724,44 @@ namespace crtp_mixins {
 
     erasure_t m_erasure;
     command_t m_command;
+  };
+
+  // Implement the member variables. Transplant the member variables to the
+  // base class to achieve greater flexibility. This class must be placed
+  // before `lifetime_operations_impl` in the inheritance list.
+  template <bool IsView /*=false*/, std::size_t Size, std::size_t Align, typename Cfg, typename Sig>
+  struct member_variable_impl : member_variable_storage<Size, Align, Cfg, Sig> {
+    using Base_Storage = member_variable_storage<Size, Align, Cfg, Sig>;
+    member_variable_impl()  = default;
+    ~member_variable_impl() = default;
+
+    // Do nothing in this constructor.
+    EMBED_INLINE member_variable_impl(init::one_byte) noexcept
+    { this->init_one_byte_of_storage(); }
+
+    // Do nothing in this constructor but suppress GCC warning:
+    // "-Wextra": 'base class should be explicitly initialized in the copy constructor'.
+    member_variable_impl(init::nothing) noexcept {}
+
+    // Do nothing in these copy/move constructor/assignment to avoid redundant clone.
+    member_variable_impl(const member_variable_impl&)             noexcept {}
+    member_variable_impl(member_variable_impl&&)                  noexcept {}
+    member_variable_impl& operator=(const member_variable_impl&)  noexcept { return *this; }
+    member_variable_impl& operator=(member_variable_impl&&)       noexcept { return *this; }
+  };
+
+  template <std::size_t Size, std::size_t Align, typename Cfg, typename Sig>
+  struct member_variable_impl</*IsView=*/ true, Size, Align, Cfg, Sig>
+      : member_variable_storage<Size, Align, Cfg, Sig> {
+    EMBED_DETAIL_ALL_DEFAULT(member_variable_impl)
+
+    // Do nothing in this constructor.
+    EMBED_INLINE member_variable_impl(init::one_byte) noexcept
+    { this->init_one_byte_of_storage(); }
+
+    // Do nothing in this constructor but suppress GCC warning:
+    // "-Wextra": 'base class should be explicitly initialized in the copy constructor'.
+    member_variable_impl(init::nothing) noexcept {}
   };
 
   /// @brief Implement core components for function wrapper.
@@ -2888,12 +2887,8 @@ namespace crtp_mixins {
   /// Specialization for owning function wrappers. ( @b IsView = @a false )
   template <std::size_t Buf, std::size_t Align, typename Sig, bool Cp, bool Tr, bool AsNt>
   class EMBED_DETAIL_FORCE_EBO function<Buf, Align, config_package<Cp, false, Tr, AsNt>, Sig> final
-    : public crtp_mixins::assignment_self_clear<
-        function<Buf, Align, config_package<Cp, false, Tr, AsNt>, Sig>,
-        config_package<Cp, false, Tr, AsNt>, false
-      >,
-      protected crtp_mixins::member_variable_impl<
-        Buf, Align, config_package<Cp, false, Tr, AsNt>, Sig
+    : protected crtp_mixins::member_variable_impl<
+        false, Buf, Align, config_package<Cp, false, Tr, AsNt>, Sig
       >,
       public crtp_mixins::core_components_impl<
         false, config_package<Cp, false, Tr, AsNt>, Sig,
@@ -2921,8 +2916,6 @@ namespace crtp_mixins {
     friend struct crtp_mixins::copy_impl;
     template <typename, typename>
     friend struct crtp_mixins::move_impl;
-    template <typename, typename, bool>
-    friend struct crtp_mixins::assignment_self_clear;
 
     template <typename, typename, bool, typename>
     friend struct crtp_mixins::operator_dereference_impl;
@@ -2931,8 +2924,7 @@ namespace crtp_mixins {
     friend struct crtp_mixins::core_components_impl;
 
     using Cfg             = config_package<Cp, false, Tr, AsNt>;
-    using Base_SelfClear  = crtp_mixins::assignment_self_clear<function, Cfg, false>;
-    using Base_MemberVar  = crtp_mixins::member_variable_impl<Buf, Align, Cfg, Sig>;
+    using Base_MemberVar  = crtp_mixins::member_variable_impl<false, Buf, Align, Cfg, Sig>;
     using Base_CoreCompo  = crtp_mixins::core_components_impl</*IsView*/false, Cfg, Sig, function>;
     using Base_Lifetime   = crtp_mixins::lifetime_operations_impl<false, Cp, Cfg, function>;
 
@@ -2955,39 +2947,11 @@ namespace crtp_mixins {
     static constexpr bool internal_is_copyable = Cp;
 
   public:
-#if EMBED_CXX_VERSION >= 202002L && defined(__cpp_concepts) && __cpp_concepts >= 202002L
-    // No `Base_MemberVar` to avoid redundant clone.
-    function(const function& other) noexcept(Cfg::assertNoThrow)
-      requires std::is_copy_constructible_v<Base_Lifetime>
-    : Base_MemberVar(crtp_mixins::init::nothing{}),
-      Base_CoreCompo(),
-      Base_Lifetime(other)
-    {}
 
-    function& operator=(const function& other) noexcept(Cfg::assertNoThrow)
-      requires std::is_copy_assignable_v<Base_Lifetime>
-    {
-      Base_SelfClear::operator=(other);
-      Base_Lifetime::operator=(other);
-      return *this;
-    }
-#else // ^^^ C++ >= 20 / C++ < 20 vvv
     function(const function&)             = default;
+    function(function&&)                  = default;
     function& operator=(const function&)  = default;
-#endif
-
-    // No `Base_MemberVar` to avoid redundant clone.
-    function(function&& other) noexcept(Cfg::assertNoThrow)
-    : Base_MemberVar(crtp_mixins::init::nothing{}),
-      Base_CoreCompo(),
-      Base_Lifetime(std::move(other))
-    {}
-
-    function& operator=(function&& other) noexcept(Cfg::assertNoThrow) {
-      Base_SelfClear::operator=(std::move(other));
-      Base_Lifetime::operator=(std::move(other));
-      return *this;
-    }
+    function& operator=(function&&)       = default;
 
     ~function() { m_command.destroy(&m_erasure); }
 
@@ -3208,7 +3172,7 @@ namespace crtp_mixins {
   template <std::size_t Buf, std::size_t Align, typename Sig, bool Cp, bool Tr, bool AsNt>
   class EMBED_DETAIL_FORCE_EBO function<Buf, Align, config_package<Cp, true, Tr, AsNt>, Sig> final
     : protected crtp_mixins::member_variable_impl<
-        Buf, Align, config_package<Cp, true, Tr, AsNt>, Sig
+        true, Buf, Align, config_package<Cp, true, Tr, AsNt>, Sig
       >,
       public crtp_mixins::core_components_impl<
         true, config_package<Cp, true, Tr, AsNt>, Sig,
@@ -3235,7 +3199,7 @@ namespace crtp_mixins {
     friend struct crtp_mixins::core_components_impl;
 
     using Cfg            = config_package<Cp, true, Tr, AsNt>;
-    using Base_MemberVar = crtp_mixins::member_variable_impl<Buf, Align, Cfg, Sig>;
+    using Base_MemberVar = crtp_mixins::member_variable_impl<true, Buf, Align, Cfg, Sig>;
     using Base_CoreCompo = crtp_mixins::core_components_impl</*IsView*/true, Cfg, Sig, function>;
 
     using erasure_t = typename Base_MemberVar::erasure_t;
