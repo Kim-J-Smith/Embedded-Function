@@ -2875,9 +2875,10 @@ namespace crtp_mixins {
    * @tparam  Config      Attributes of the wrapper. See @ref `config_package`.
    * @tparam  Signature   The signature of the wrapper, e.g., `Ret(Args...)`.
    *
-   * @note    Member variables are defined in @ref `member_variable_impl`.
-   *          Method `operator()` is defined in @ref `operator_call_impl`.
-   *          Method `operator*` is defined in @ref `operator_dereference_impl`.
+   * @note    Member variables are defined in `member_variable_storage` and
+   *          inherited through `member_variable_impl`. Method `operator()`
+   *          is defined in `operator_call_impl`. Method `operator*` is
+   *          defined in `operator_dereference_impl`.
    */
   template <std::size_t BufferSize, std::size_t Alignment, typename Config, typename Signature>
   class EMBED_DETAIL_FORCE_EBO function {
