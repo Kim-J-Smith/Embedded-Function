@@ -107,15 +107,6 @@
 # endif
 #endif
 
-#ifndef EMBED_CXX17_NOEXCEPT_
-# if (EMBED_CXX_VERSION >= 201703L && \
-    defined(__cpp_noexcept_function_type) && __cpp_noexcept_function_type >= 201510L)
-#  define EMBED_CXX17_NOEXCEPT_(...) noexcept(__VA_ARGS__)
-# else
-#  define EMBED_CXX17_NOEXCEPT_(...)
-# endif
-#endif
-
 #ifndef EMBED_INLINE
 # if EMBED_HAS_ATTRIBUTE(always_inline)
 #  define EMBED_INLINE inline __attribute__((always_inline))
@@ -3784,15 +3775,13 @@ make_fn(MemFuncPtr memfunc_ptr) noexcept {
 ///         qualifier is added when the member access and the conversion to
 ///         `Ret` cannot throw (C++17+).
 template <typename Class, typename T,
-  typename Ret = typename detail::invoke_result<T Class::*, Class&>::type>
-EMBED_NODISCARD inline auto make_fn(T Class::* ptr_memobj) noexcept
--> fn<Ret(Class&) const EMBED_CXX17_NOEXCEPT_(
-    detail::is_nothrow_invocable_r<Ret, T Class::*, Class&>::value), sizeof(ptr_memobj)> {
-  return detail::make_function_impl<
-    fn<Ret(Class&) const EMBED_CXX17_NOEXCEPT_(
-      detail::is_nothrow_invocable_r<Ret, T Class::*, Class&>::value), sizeof(ptr_memobj)>,
-    /* NoThrow = */ true
-  >(ptr_memobj);
+  typename Ret = typename detail::invoke_result<T Class::*, Class&>::type,
+  bool HasNoexceptQualifier = detail::is_nothrow_invocable_r<Ret, T Class::*, Class&>::value,
+  typename Signature = EMBED_DETAIL_NOEXCEPT_QUALIFIER(Ret(Class&) const, HasNoexceptQualifier),
+  std::size_t BufferSize = sizeof(T Class::*),
+  typename FnWrapper = fn<Signature, BufferSize>>
+EMBED_NODISCARD inline FnWrapper make_fn(T Class::* ptr_memobj) noexcept {
+  return detail::make_function_impl<FnWrapper, /* NoThrow = */ true>(ptr_memobj);
 }
 
 #if EMBED_CXX_VERSION >= 201703L
@@ -4009,7 +3998,6 @@ void make_fn(...) { detail::make_fn_log_error<Unused<void(), 0, 8>>(); }
 # undef EMBED_HAS_INCLUDE
 # undef EMBED_CXX14_CONSTEXPR
 # undef EMBED_CXX20_CONSTEXPR
-# undef EMBED_CXX17_NOEXCEPT_
 # undef EMBED_INLINE
 # undef EMBED_RESTRICT
 # undef EMBED_NODISCARD
