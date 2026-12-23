@@ -908,7 +908,7 @@ inline namespace fn_traits {
   //       evidence to prove that the benefits will be considerable.
   // A type is considered trivial for the purposes of calls in MSVC C++ ABI if:
   // * it has at least one non-deleted, eligible, trivial copy constructor, and
-  // * it has trivial destructor or its size <= 8 bytes (<= 16 bytes in AArch64).
+  // * it has trivial destructor or its size <= 64 bits (<= 128 bits in AArch64).
   template <typename T>
   using is_msvc_trivial_for_calls = is_itanium_trivial_for_calls<T>;
 
