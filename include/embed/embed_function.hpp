@@ -881,7 +881,7 @@ inline namespace fn_traits {
   // here because the trivial-for-calls `T` takes the place of the `T&&` in `m_invoker`,
   // which leads to a copy or move that cannot be optimized by copy/move elision.
   //
-  // Preconditions: `T` is a complete, non-reference, non-scalar type.
+  // Preconditions: `T` is a complete, non-reference, non-scalar, unqualified type.
   template <typename T>
   struct is_itanium_trivial_for_calls : public bool_constant<
     std::is_trivially_destructible<T>::value
