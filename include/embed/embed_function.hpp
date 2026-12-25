@@ -365,7 +365,7 @@ inline namespace cxx {
   template <bool Val>
   using bool_constant = std::integral_constant<bool, Val>;
 
-  // (nonstandard) Tags that used in `invoke_result`, `invoke`, `invoke_r`, etc.
+  // (nonstandard) Tags used in `invoke_result`, `invoke`, `invoke_r`, etc.
   class tag_call_normal {};
   class tag_call_memfn_ref_like {};
   class tag_call_memfn_pointer_like {};
@@ -460,7 +460,7 @@ inline namespace cxx {
 
   // (nonstandard) Get the invoke result of pointer to member
   // function with the given arguments. And the first argument is
-  // reference-like object.
+  // a reference-like object.
   template <typename MemFunc, typename Arg, typename... ArgsType>
   struct invoke_result_of_memfunc_ref_like_helper {
     template<typename> static failure_type test(...) { return {}; }
@@ -476,7 +476,7 @@ inline namespace cxx {
 
   // (nonstandard) Get the invoke result of pointer to member
   // function with the given arguments. And the first argument is
-  // pointer-like object.
+  // a pointer-like object.
   template <typename MemFunc, typename Arg, typename... ArgsType>
   struct invoke_result_of_memfunc_pointer_like_helper {
     template<typename> static failure_type test(...) { return {}; }
@@ -520,7 +520,7 @@ inline namespace cxx {
     defined(__cpp_static_call_operator) && __cpp_static_call_operator >= 202207L)
 
     // MSVC 19.44~19.51 workaround. When T is qualified with `volatile`, MSVC
-    // only accepts `T::operator()(args...)` but not accepts `T{}(args...)`.
+    // only accepts `T::operator()(args...)` but does not accepts `T{}(args...)`.
     // See <https://developercommunity.visualstudio.com/t/MSVC-C-compiler-rejects-static-operato/11177751>.
     template<typename T, typename U = remove_reference_t<T>> static success_type<
       /* type = */ decltype(U::operator()(std::declval<ArgsType>()...)),
@@ -598,7 +598,7 @@ inline namespace cxx {
     defined(__cpp_static_call_operator) && __cpp_static_call_operator >= 202207L)
 
     // MSVC 19.44~19.51 workaround. When T is qualified with `volatile`, MSVC
-    // only accepts `T::operator()(args...)` but not accepts `T{}(args...)`.
+    // only accepts `T::operator()(args...)` but does not accepts `T{}(args...)`.
     // See <https://developercommunity.visualstudio.com/t/MSVC-C-compiler-rejects-static-operato/11177751>.
     template <typename T> static bool_constant<
       noexcept(remove_reference_t<T>::operator()(std::declval<Args>()...))
@@ -881,7 +881,7 @@ inline namespace fn_traits {
   // here because the trivial-for-calls `T` takes the place of the `T&&` in `m_invoker`,
   // which leads to a copy or move that cannot be optimized by copy/move elision.
   //
-  // Preconditions: `T` is complete type, is NOT reference type, and is NOT scalar type. 
+  // Preconditions: `T` is a complete, non-reference, non-scalar type.
   template <typename T>
   struct is_itanium_trivial_for_calls : public bool_constant<
     std::is_trivially_destructible<T>::value
@@ -1026,7 +1026,7 @@ inline namespace fn_traits {
 #endif
   }
 
-  // Check whether the callable object is function pointer or not.
+  // Check whether the T is a function pointer type or not.
   template <typename T>
   struct is_function_ptr : public std::is_function<
     typename std::remove_pointer<T>::type
@@ -1065,7 +1065,7 @@ inline namespace fn_traits {
         && is_invocable_r<Ret, f_inv_quals, Args...>::value;
   };
 
-  // Check the `Fn` is callable with given arguments.
+  // Check that `Fn` is callable with the given arguments.
   // [func.wrap.move.ctor]/1
   template <typename Fn, typename Signature>
   struct is_callable_from_impl {
@@ -1077,7 +1077,7 @@ inline namespace fn_traits {
       is_callable_from_pkg<Signature, Fn, ret, args_pack>::value;
   };
 
-  // Check the `Config` convertible.
+  // Check whether conversion is possible based on `Config`.
   template <typename CfgTo, typename CfgFrom>
   struct is_config_convertible {
     static constexpr bool value =
@@ -1136,12 +1136,12 @@ inline namespace fn_traits {
 #endif
   };
 
-  // Reference types are sure to be register-passable.
+  // Reference types are guaranteed to be register-passable.
   // Avoid triggering hard error by `sizeof(T&)` or `sizeof(T&&)` when T is an incomplete type.
   template <typename T> struct is_register_passable<T&, void, false> : std::true_type {};
   template <typename T> struct is_register_passable<T&&, void, false> : std::true_type {};
 
-  // Scalar types are sure to be register-passable.
+  // Scalar types are guaranteed to be register-passable.
   template <typename T> struct is_register_passable<T, void, /*IsScalar=*/true> : std::true_type {};
 
   // Avoid triggering repeated error messages caused by incompleteness.
@@ -1162,8 +1162,8 @@ inline namespace fn_traits {
   using smart_forward_t = T&&;
 #endif
 
-  // If `IsRef` and `CanMove` both equal to false, `T` is register-passable but
-  // is not implicit MoveConstructible. So foward it as `T&` instead of `T&&`.
+  // If `IsRef` and `CanMove` are both false, `T` is register-passable but is
+  // not implicit-move-constructible. So forward it as `T&` instead of `T&&`.
   template <typename T,
     typename Fwd = smart_forward_t<T>,
     bool CanMove = is_implicit_constructible<Fwd, Fwd&&>::value,
