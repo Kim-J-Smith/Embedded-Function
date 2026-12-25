@@ -1032,9 +1032,8 @@ inline namespace fn_traits {
     typename std::remove_pointer<T>::type
   > {};
 
-  // Check to store origin type or not (store the pointer).
-  template <typename T, bool IsView,
-    typename DecT = decay_t<T>,
+  // Check whether the object itself is stored, or a pointer to it.
+  template <typename T, bool IsView, typename DecT = decay_t<T>,
     bool IsStoredOrigin = IsView ? is_function_ptr<DecT>::value : true
   >
   struct is_stored_origin
