@@ -1209,11 +1209,11 @@ inline namespace fn_traits {
     using sig_to_args   = typename unwrap_to::args;
     using sig_from_args = typename unwrap_from::args;
 
-    // Check the return type of `From` and `To` are same and argument types are "similar".
+    // Check whether the return types of `From` and `To` are the same and argument types are "similar".
     static constexpr bool sig_ret_ok = std::is_same<sig_to_ret, sig_from_ret>::value;
     static constexpr bool sig_args_ok = has_same_invoker_params<sig_to_args, sig_from_args>::value;
 
-    // Check the buffer size of `To` is bigger `From` or equals.
+    // Check the buffer size of `To` is greater than or equal to that of `From`.
     static constexpr bool buf_ok = BufTo >= BufFrom;
 
     // Check the alignment is ok.
@@ -1256,7 +1256,7 @@ inline namespace fn_traits {
   /// @brief Undefined class.
   /// @e EMBED_DETAIL_VIRTUAL_INHERITANCE - This macro is used to inform the MSVC
   /// compiler that this is a declaration of a virtual inheritance class, in order
-  /// to obtain the theoretically maximum size of "pointers to member functions".
+  /// to obtain the theoretical maximum size of "pointers to member functions".
   class EMBED_DETAIL_VIRTUAL_INHERITANCE UndefinedClass;
 
   // The default buffer size. Usually is 2 * sizeof(void*).
@@ -1346,7 +1346,7 @@ inline namespace fn_traits {
 
     template <auto Val, typename T>
     static constexpr bool not_empty(const std::constant_wrapper<Val, T>&) noexcept {
-      // `std::constant_wrapper<Val, T>::value` does not equal to `Val` before P4206R0.
+      // `std::constant_wrapper<Val, T>::value` is not equal to `Val` before P4206R0.
       // [const.wrap.class]/2 `is_same_v<T, value_type>` should be true.
       if constexpr (std::is_pointer_v<T> || std::is_member_pointer_v<T>) {
         return std::constant_wrapper<Val, T>::value != nullptr;
@@ -1719,9 +1719,7 @@ inline namespace fn_traits {
 #undef EMBED_DETAIL_STD_FUNC_OBJ_DEFINE_1
 #undef EMBED_DETAIL_STD_FUNC_OBJ_DEFINE_0
 
-  // Check whether the functor is stateless.
-  // Lambda has trivially default constructor since C++20.
-  // See <https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2017/p0624r2.pdf>.
+  // Check whether `Fn` is a stateless callable type.
   template <bool IsView, typename Fn, typename... Args>
   struct is_stateless : bool_constant<
     (std::is_trivially_copyable<Fn>::value || IsView) &&
@@ -1842,7 +1840,7 @@ inline namespace fn_traits {
 // types for objects that implement type erasure.
 namespace erasure_type {
 
-  // Reference storage, which used in view mode.
+  // Reference storage, which is used in view mode.
   union ErasureRefStorage {
     void*       fill_ptr;
     const void* fill_const_ptr;
@@ -1870,11 +1868,11 @@ namespace erasure_type {
   struct EMBED_DETAIL_ALIAS Erasure : public ErasureBase {
     alignas(Align) ErasureCore<Size> m_core;
 
-    // Access the pointer of erasureCore that qualified with nothing or const.
+    // Access the pointer to ErasureCore that is qualified with nothing or const.
     void* access() noexcept { return &m_core.pod[0]; }
     const void* access() const noexcept { return &m_core.pod[0]; }
 
-    // Access the pointer of erasureCore that qualified with volatile or const volatile.
+    // Access the pointer to ErasureCore that is qualified with volatile or const volatile.
     volatile void* access() volatile noexcept { return &m_core.pod[0]; }
     const volatile void* access() const volatile noexcept { return &m_core.pod[0]; }
 
@@ -1899,7 +1897,7 @@ namespace erasure_type {
   union ErasurePass {
     // Avoid qualifying `ptr` with top-level `const`. Because MSVC 19.10~19.26,
     // ICC 16~19, TI 20.2.0.LTS, and some other compilers may incorrectly treat
-    // `ErasurePass` as Non-TrivialCopyable and trigger static assertion.
+    // `ErasurePass` as Non-TrivialCopyable and trigger a static assertion.
     ErasureBase*        ptr;
     ErasureRefStorage   val;
 
@@ -2373,10 +2371,10 @@ namespace command {
 
     // Initialize non-owning function wrapper. (FP)
     EMBED_TEMPLATE(bool IsStoredOrigin, typename Functor)
-      EMBED_REQUIRES(IsStoredOrigin) // requires the type of `Functor` is function pointer
+      EMBED_REQUIRES(IsStoredOrigin) // requires the type of `Functor` to be a function pointer
     void init(erasure_base_t* target, Functor&& obj) noexcept {
-      // Since the `is_stored_origin<Functor>` is true, then it must
-      // be function pointer which have nothing about ownership.
+      // Since the `is_stored_origin<Functor>` is true, it must be
+      // a function pointer, which has nothing to do with ownership.
       static_cast<erasure_t*>(target)->m_core.ref_storage.fill_func_ptr
         = reinterpret_cast<void(*)()>(obj); // using manager_impl_t::create is UB here
       m_invoker = &invoker_impl_t::view::template invoke<decay_t<Functor>>;
@@ -2386,7 +2384,7 @@ namespace command {
     EMBED_TEMPLATE(bool IsStoredOrigin, typename Functor)
       EMBED_REQUIRES(
         (!IsStoredOrigin) && (!is_stateless</*IsView*/true, decay_t<Functor>, Args...>::value)
-      ) // requires the type of `Functor` is neither function pointer or stateless functor
+      ) // requires the type of `Functor` to be neither a function pointer or a stateless functor
     EMBED_CXX20_CONSTEXPR void init(erasure_base_t* target, Functor&& obj) noexcept {
       // User has to make sure the callable object must remain alive while the function_ref is in use.
       manager_impl_t::template ref_create<>(target, std::addressof(obj));
@@ -2397,7 +2395,7 @@ namespace command {
     EMBED_TEMPLATE(bool IsStoredOrigin, typename Functor)
       EMBED_REQUIRES(
         (!IsStoredOrigin) && is_stateless</*IsView*/true, decay_t<Functor>, Args...>::value
-      ) // requires the type of `Functor` is not function pointer but stateless functor
+      ) // requires the type of `Functor` not to be a function pointer but a stateless functor
     EMBED_CXX20_CONSTEXPR void init(erasure_base_t*, Functor&&) noexcept {
       using invoker_impl_target_t = conditional_t<
         is_statically_callable<decay_t<Functor>, Args...>::value,
