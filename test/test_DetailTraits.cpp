@@ -663,6 +663,7 @@ namespace {
     enum CXXStyleEnum : char {};
     struct OneRegSizeTrivial { void* pad; };
     struct TwoRegSizeTrivial { void* pad1; void* pad2; };
+    struct ThreeRegSizeTrivial { void* pad1; void* pad2; void* pad3; };
 }
 TEST(DetailTraits, is_register_passable) {
 
@@ -707,4 +708,5 @@ TEST(DetailTraits, is_register_passable) {
 #else
     static_assert(ed::is_register_passable<TwoRegSizeTrivial>::value, "BUG");
 #endif
+    static_assert(!ed::is_register_passable<ThreeRegSizeTrivial>::value, "BUG");
 }
