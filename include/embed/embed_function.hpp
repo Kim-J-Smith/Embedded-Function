@@ -2040,19 +2040,19 @@ namespace management {
       create<Functor>(dst, src_obj);
     }
 
-    // Using when M_erasure is empty.
+    // Used when M_erasure is empty.
     struct empty {
       static manager_type get_manager() noexcept
       { return VTable::template get_vtable<nullptr, nullptr, nullptr>(); }
     };
 
-    // Using when Config::isView == false.
+    // Used when Config::isView == false.
     struct inplace {
       /// @attention [basic.types.general]
       /// Only trivially copyable objects can be copied or moved by
       /// `std::memcpy`; otherwise, this would be undefined behaviour.
 
-      // Using when the Functor is copyable and not trivially copyable.
+      // Used when the Functor is copyable and not trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
@@ -2071,7 +2071,7 @@ namespace management {
           &ManagerImpl::destroy<Functor>>();
       }
 
-      // Using when the Functor is move-only and not trivially copyable.
+      // Used when the Functor is move-only and not trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
@@ -2086,7 +2086,7 @@ namespace management {
           nullptr, &ManagerImpl::move<Functor>, &ManagerImpl::destroy<Functor>>();
       }
 
-      // Using when the Functor is copyable and trivially copyable.
+      // Used when the Functor is copyable and trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
@@ -2094,7 +2094,7 @@ namespace management {
           &trivial_manager<Functor>::clone, &trivial_manager<Functor>::move, nullptr>();
       }
 
-      // Using when the Functor is move-only and trivially copyable.
+      // Used when the Functor is move-only and trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
@@ -2180,7 +2180,7 @@ namespace invocation {
     using invoker_type =                                                              \
       Ret (*) (erasure_pass_t erased, smart_forward_t<Args>... args) NOEXCEPT;        \
                                                                                       \
-    /* Using when M_erasure is empty. */                                              \
+    /* Used when M_erasure is empty. */                                               \
     struct empty {                                                                    \
       EMBED_DETAIL_COLD /* MSVC mistakenly regarded this function as the hot path. */ \
       static Ret invoke(erasure_pass_t, smart_forward_t<Args>...) NOEXCEPT {          \
@@ -2189,7 +2189,7 @@ namespace invocation {
       }                                                                               \
     };                                                                                \
                                                                                       \
-    /* Using when Config::isView == false. */                                         \
+    /* Used when Config::isView == false. */                                          \
     struct inplace {                                                                  \
       template <typename Functor>                                                     \
       static Ret invoke(erasure_pass_t base, smart_forward_t<Args>... args) NOEXCEPT {\
@@ -2203,9 +2203,9 @@ namespace invocation {
       }                                                                               \
     };                                                                                \
                                                                                       \
-    /* Using when Config::isView == true. */                                          \
+    /* Used when Config::isView == true. */                                           \
     struct view {                                                                     \
-      /* Using when the `Functor` is function pointer. */                             \
+      /* Used when the `Functor` is function pointer. */                              \
       EMBED_TEMPLATE(typename Functor)                                                \
         EMBED_REQUIRES(is_stored_origin<Functor, true>::value)                        \
       static Ret invoke(erasure_pass_t base, smart_forward_t<Args>... args) NOEXCEPT {\
@@ -2213,7 +2213,7 @@ namespace invocation {
         return cxx::invoke_r<Ret>(fn, std::forward<Args>(args)...);                   \
       }                                                                               \
                                                                                       \
-      /* Using when the `Functor` is NOT function pointer. */                         \
+      /* Used when the `Functor` is NOT function pointer. */                          \
       EMBED_TEMPLATE(typename Functor)                                                \
         EMBED_REQUIRES((!is_stored_origin<Functor, true>::value))                     \
       static Ret invoke(erasure_pass_t base, smart_forward_t<Args>... args) NOEXCEPT {\
