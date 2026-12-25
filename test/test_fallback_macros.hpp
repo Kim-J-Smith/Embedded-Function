@@ -8,7 +8,6 @@
 # define EMBED_HAS_CXX_ATTRIBUTE(x) 0
 # define EMBED_HAS_FEATURE(x) 0
 # define EMBED_HAS_INCLUDE(x) 0
-# define EMBED_ABI_VISIBILITY(x)
 # define EMBED_INLINE inline
 # define EMBED_RESTRICT
 # define EMBED_NODISCARD

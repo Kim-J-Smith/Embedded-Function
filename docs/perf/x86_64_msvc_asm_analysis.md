@@ -116,9 +116,9 @@ MSVC's `std::function` does not dispatch through a stored invoker pointer: the w
 The manager vtable installed for a function pointer is (names elided):
 
 ```asm
-	vtable	DQ	trivially_clone<int (__cdecl*)(int,int)>	; 8-byte copy
-		DQ	trivially_move<int (__cdecl*)(int,int)>
-		DQ	0						; NULL: nothing to destroy
+	vtable	DQ	TrivialManager<...>::clone	; 8-byte copy
+		DQ	TrivialManager<...>::move
+		DQ	0				; NULL: nothing to destroy
 ```
 
 and the copy itself:
