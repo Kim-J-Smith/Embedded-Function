@@ -365,7 +365,7 @@ inline namespace cxx {
   template <bool Val>
   using bool_constant = std::integral_constant<bool, Val>;
 
-  // (nonstandard) Tags that used in `invoke_result`, `invoke`, `invoke_r`, etc.
+  // (nonstandard) Tags used in `invoke_result`, `invoke`, `invoke_r`, etc.
   class tag_call_normal {};
   class tag_call_memfn_ref_like {};
   class tag_call_memfn_pointer_like {};
@@ -460,7 +460,7 @@ inline namespace cxx {
 
   // (nonstandard) Get the invoke result of pointer to member
   // function with the given arguments. And the first argument is
-  // reference-like object.
+  // a reference-like object.
   template <typename MemFunc, typename Arg, typename... ArgsType>
   struct invoke_result_of_memfunc_ref_like_helper {
     template<typename> static failure_type test(...) { return {}; }
@@ -476,7 +476,7 @@ inline namespace cxx {
 
   // (nonstandard) Get the invoke result of pointer to member
   // function with the given arguments. And the first argument is
-  // pointer-like object.
+  // a pointer-like object.
   template <typename MemFunc, typename Arg, typename... ArgsType>
   struct invoke_result_of_memfunc_pointer_like_helper {
     template<typename> static failure_type test(...) { return {}; }
@@ -520,7 +520,7 @@ inline namespace cxx {
     defined(__cpp_static_call_operator) && __cpp_static_call_operator >= 202207L)
 
     // MSVC 19.44~19.51 workaround. When T is qualified with `volatile`, MSVC
-    // only accepts `T::operator()(args...)` but not accepts `T{}(args...)`.
+    // only accepts `T::operator()(args...)` but does not accepts `T{}(args...)`.
     // See <https://developercommunity.visualstudio.com/t/MSVC-C-compiler-rejects-static-operato/11177751>.
     template<typename T, typename U = remove_reference_t<T>> static success_type<
       /* type = */ decltype(U::operator()(std::declval<ArgsType>()...)),
@@ -598,7 +598,7 @@ inline namespace cxx {
     defined(__cpp_static_call_operator) && __cpp_static_call_operator >= 202207L)
 
     // MSVC 19.44~19.51 workaround. When T is qualified with `volatile`, MSVC
-    // only accepts `T::operator()(args...)` but not accepts `T{}(args...)`.
+    // only accepts `T::operator()(args...)` but does not accepts `T{}(args...)`.
     // See <https://developercommunity.visualstudio.com/t/MSVC-C-compiler-rejects-static-operato/11177751>.
     template <typename T> static bool_constant<
       noexcept(remove_reference_t<T>::operator()(std::declval<Args>()...))
@@ -881,7 +881,7 @@ inline namespace fn_traits {
   // here because the trivial-for-calls `T` takes the place of the `T&&` in `m_invoker`,
   // which leads to a copy or move that cannot be optimized by copy/move elision.
   //
-  // Preconditions: `T` is complete type, is NOT reference type, and is NOT scalar type. 
+  // Preconditions: `T` is a complete, non-reference, non-scalar, unqualified type.
   template <typename T>
   struct is_itanium_trivial_for_calls : public bool_constant<
     std::is_trivially_destructible<T>::value
@@ -1026,15 +1026,14 @@ inline namespace fn_traits {
 #endif
   }
 
-  // Check whether the callable object is function pointer or not.
+  // Check whether the T is a function pointer type or not.
   template <typename T>
   struct is_function_ptr : public std::is_function<
     typename std::remove_pointer<T>::type
   > {};
 
-  // Check to store origin type or not (store the pointer).
-  template <typename T, bool IsView,
-    typename DecT = decay_t<T>,
+  // Check whether the object itself is stored, or a pointer to it.
+  template <typename T, bool IsView, typename DecT = decay_t<T>,
     bool IsStoredOrigin = IsView ? is_function_ptr<DecT>::value : true
   >
   struct is_stored_origin
@@ -1065,7 +1064,7 @@ inline namespace fn_traits {
         && is_invocable_r<Ret, f_inv_quals, Args...>::value;
   };
 
-  // Check the `Fn` is callable with given arguments.
+  // Check that `Fn` is callable with the given arguments.
   // [func.wrap.move.ctor]/1
   template <typename Fn, typename Signature>
   struct is_callable_from_impl {
@@ -1077,7 +1076,7 @@ inline namespace fn_traits {
       is_callable_from_pkg<Signature, Fn, ret, args_pack>::value;
   };
 
-  // Check the `Config` convertible.
+  // Check whether conversion is possible based on `Config`.
   template <typename CfgTo, typename CfgFrom>
   struct is_config_convertible {
     static constexpr bool value =
@@ -1136,12 +1135,12 @@ inline namespace fn_traits {
 #endif
   };
 
-  // Reference types are sure to be register-passable.
+  // Reference types are guaranteed to be register-passable.
   // Avoid triggering hard error by `sizeof(T&)` or `sizeof(T&&)` when T is an incomplete type.
   template <typename T> struct is_register_passable<T&, void, false> : std::true_type {};
   template <typename T> struct is_register_passable<T&&, void, false> : std::true_type {};
 
-  // Scalar types are sure to be register-passable.
+  // Scalar types are guaranteed to be register-passable.
   template <typename T> struct is_register_passable<T, void, /*IsScalar=*/true> : std::true_type {};
 
   // Avoid triggering repeated error messages caused by incompleteness.
@@ -1162,8 +1161,8 @@ inline namespace fn_traits {
   using smart_forward_t = T&&;
 #endif
 
-  // If `IsRef` and `CanMove` both equal to false, `T` is register-passable but
-  // is not implicit MoveConstructible. So foward it as `T&` instead of `T&&`.
+  // If `IsRef` and `CanMove` are both false, `T` is register-passable but is
+  // not implicit-move-constructible. So forward it as `T&` instead of `T&&`.
   template <typename T,
     typename Fwd = smart_forward_t<T>,
     bool CanMove = is_implicit_constructible<Fwd, Fwd&&>::value,
@@ -1209,11 +1208,11 @@ inline namespace fn_traits {
     using sig_to_args   = typename unwrap_to::args;
     using sig_from_args = typename unwrap_from::args;
 
-    // Check the return type of `From` and `To` are same and argument types are "similar".
+    // Check whether the return types of `From` and `To` are the same and argument types are "similar".
     static constexpr bool sig_ret_ok = std::is_same<sig_to_ret, sig_from_ret>::value;
     static constexpr bool sig_args_ok = has_same_invoker_params<sig_to_args, sig_from_args>::value;
 
-    // Check the buffer size of `To` is bigger `From` or equals.
+    // Check the buffer size of `To` is greater than or equal to that of `From`.
     static constexpr bool buf_ok = BufTo >= BufFrom;
 
     // Check the alignment is ok.
@@ -1256,7 +1255,7 @@ inline namespace fn_traits {
   /// @brief Undefined class.
   /// @e EMBED_DETAIL_VIRTUAL_INHERITANCE - This macro is used to inform the MSVC
   /// compiler that this is a declaration of a virtual inheritance class, in order
-  /// to obtain the theoretically maximum size of "pointers to member functions".
+  /// to obtain the theoretical maximum size of "pointers to member functions".
   class EMBED_DETAIL_VIRTUAL_INHERITANCE UndefinedClass;
 
   // The default buffer size. Usually is 2 * sizeof(void*).
@@ -1346,7 +1345,7 @@ inline namespace fn_traits {
 
     template <auto Val, typename T>
     static constexpr bool not_empty(const std::constant_wrapper<Val, T>&) noexcept {
-      // `std::constant_wrapper<Val, T>::value` does not equal to `Val` before P4206R0.
+      // `std::constant_wrapper<Val, T>::value` is not equal to `Val` before P4206R0.
       // [const.wrap.class]/2 `is_same_v<T, value_type>` should be true.
       if constexpr (std::is_pointer_v<T> || std::is_member_pointer_v<T>) {
         return std::constant_wrapper<Val, T>::value != nullptr;
@@ -1719,9 +1718,7 @@ inline namespace fn_traits {
 #undef EMBED_DETAIL_STD_FUNC_OBJ_DEFINE_1
 #undef EMBED_DETAIL_STD_FUNC_OBJ_DEFINE_0
 
-  // Check whether the functor is stateless.
-  // Lambda has trivially default constructor since C++20.
-  // See <https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2017/p0624r2.pdf>.
+  // Check whether `Fn` is a stateless callable type.
   template <bool IsView, typename Fn, typename... Args>
   struct is_stateless : bool_constant<
     (std::is_trivially_copyable<Fn>::value || IsView) &&
@@ -1842,7 +1839,7 @@ inline namespace fn_traits {
 // types for objects that implement type erasure.
 namespace erasure_type {
 
-  // Reference storage, which used in view mode.
+  // Reference storage, which is used in view mode.
   union ErasureRefStorage {
     void*       fill_ptr;
     const void* fill_const_ptr;
@@ -1870,11 +1867,11 @@ namespace erasure_type {
   struct EMBED_DETAIL_ALIAS Erasure : public ErasureBase {
     alignas(Align) ErasureCore<Size> m_core;
 
-    // Access the pointer of erasureCore that qualified with nothing or const.
+    // Access the pointer to ErasureCore that is qualified with nothing or const.
     void* access() noexcept { return &m_core.pod[0]; }
     const void* access() const noexcept { return &m_core.pod[0]; }
 
-    // Access the pointer of erasureCore that qualified with volatile or const volatile.
+    // Access the pointer to ErasureCore that is qualified with volatile or const volatile.
     volatile void* access() volatile noexcept { return &m_core.pod[0]; }
     const volatile void* access() const volatile noexcept { return &m_core.pod[0]; }
 
@@ -1899,7 +1896,7 @@ namespace erasure_type {
   union ErasurePass {
     // Avoid qualifying `ptr` with top-level `const`. Because MSVC 19.10~19.26,
     // ICC 16~19, TI 20.2.0.LTS, and some other compilers may incorrectly treat
-    // `ErasurePass` as Non-TrivialCopyable and trigger static assertion.
+    // `ErasurePass` as Non-TrivialCopyable and trigger a static assertion.
     ErasureBase*        ptr;
     ErasureRefStorage   val;
 
@@ -2042,19 +2039,19 @@ namespace management {
       create<Functor>(dst, src_obj);
     }
 
-    // Using when M_erasure is empty.
+    // Used when M_erasure is empty.
     struct empty {
       static manager_type get_manager() noexcept
       { return VTable::template get_vtable<nullptr, nullptr, nullptr>(); }
     };
 
-    // Using when Config::isView == false.
+    // Used when Config::isView == false.
     struct inplace {
       /// @attention [basic.types.general]
       /// Only trivially copyable objects can be copied or moved by
       /// `std::memcpy`; otherwise, this would be undefined behaviour.
 
-      // Using when the Functor is copyable and not trivially copyable.
+      // Used when the Functor is copyable and not trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
@@ -2073,7 +2070,7 @@ namespace management {
           &ManagerImpl::destroy<Functor>>();
       }
 
-      // Using when the Functor is move-only and not trivially copyable.
+      // Used when the Functor is move-only and not trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && (!std::is_trivially_copyable<Functor>::value))
       static manager_type get_manager() noexcept {
@@ -2088,7 +2085,7 @@ namespace management {
           nullptr, &ManagerImpl::move<Functor>, &ManagerImpl::destroy<Functor>>();
       }
 
-      // Using when the Functor is copyable and trivially copyable.
+      // Used when the Functor is copyable and trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES(IsCopyable && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
@@ -2096,7 +2093,7 @@ namespace management {
           &trivial_manager<Functor>::clone, &trivial_manager<Functor>::move, nullptr>();
       }
 
-      // Using when the Functor is move-only and trivially copyable.
+      // Used when the Functor is move-only and trivially copyable.
       EMBED_TEMPLATE(typename Functor, bool IsCopyable)
         EMBED_REQUIRES((!IsCopyable) && std::is_trivially_copyable<Functor>::value)
       static manager_type get_manager() noexcept {
@@ -2182,7 +2179,7 @@ namespace invocation {
     using invoker_type =                                                              \
       Ret (*) (erasure_pass_t erased, smart_forward_t<Args>... args) NOEXCEPT;        \
                                                                                       \
-    /* Using when M_erasure is empty. */                                              \
+    /* Used when M_erasure is empty. */                                               \
     struct empty {                                                                    \
       EMBED_DETAIL_COLD /* MSVC mistakenly regarded this function as the hot path. */ \
       static Ret invoke(erasure_pass_t, smart_forward_t<Args>...) NOEXCEPT {          \
@@ -2191,7 +2188,7 @@ namespace invocation {
       }                                                                               \
     };                                                                                \
                                                                                       \
-    /* Using when Config::isView == false. */                                         \
+    /* Used when Config::isView == false. */                                          \
     struct inplace {                                                                  \
       template <typename Functor>                                                     \
       static Ret invoke(erasure_pass_t base, smart_forward_t<Args>... args) NOEXCEPT {\
@@ -2205,9 +2202,9 @@ namespace invocation {
       }                                                                               \
     };                                                                                \
                                                                                       \
-    /* Using when Config::isView == true. */                                          \
+    /* Used when Config::isView == true. */                                           \
     struct view {                                                                     \
-      /* Using when the `Functor` is function pointer. */                             \
+      /* Used when the `Functor` is function pointer. */                              \
       EMBED_TEMPLATE(typename Functor)                                                \
         EMBED_REQUIRES(is_stored_origin<Functor, true>::value)                        \
       static Ret invoke(erasure_pass_t base, smart_forward_t<Args>... args) NOEXCEPT {\
@@ -2215,7 +2212,7 @@ namespace invocation {
         return cxx::invoke_r<Ret>(fn, std::forward<Args>(args)...);                   \
       }                                                                               \
                                                                                       \
-      /* Using when the `Functor` is NOT function pointer. */                         \
+      /* Used when the `Functor` is NOT function pointer. */                          \
       EMBED_TEMPLATE(typename Functor)                                                \
         EMBED_REQUIRES((!is_stored_origin<Functor, true>::value))                     \
       static Ret invoke(erasure_pass_t base, smart_forward_t<Args>... args) NOEXCEPT {\
@@ -2373,10 +2370,10 @@ namespace command {
 
     // Initialize non-owning function wrapper. (FP)
     EMBED_TEMPLATE(bool IsStoredOrigin, typename Functor)
-      EMBED_REQUIRES(IsStoredOrigin) // requires the type of `Functor` is function pointer
+      EMBED_REQUIRES(IsStoredOrigin) // requires the type of `Functor` to be a function pointer
     void init(erasure_base_t* target, Functor&& obj) noexcept {
-      // Since the `is_stored_origin<Functor>` is true, then it must
-      // be function pointer which have nothing about ownership.
+      // Since the `is_stored_origin<Functor>` is true, it must be
+      // a function pointer, which has nothing to do with ownership.
       static_cast<erasure_t*>(target)->m_core.ref_storage.fill_func_ptr
         = reinterpret_cast<void(*)()>(obj); // using manager_impl_t::create is UB here
       m_invoker = &invoker_impl_t::view::template invoke<decay_t<Functor>>;
@@ -2386,7 +2383,7 @@ namespace command {
     EMBED_TEMPLATE(bool IsStoredOrigin, typename Functor)
       EMBED_REQUIRES(
         (!IsStoredOrigin) && (!is_stateless</*IsView*/true, decay_t<Functor>, Args...>::value)
-      ) // requires the type of `Functor` is neither function pointer or stateless functor
+      ) // requires the type of `Functor` to be neither a function pointer or a stateless functor
     EMBED_CXX20_CONSTEXPR void init(erasure_base_t* target, Functor&& obj) noexcept {
       // User has to make sure the callable object must remain alive while the function_ref is in use.
       manager_impl_t::template ref_create<>(target, std::addressof(obj));
@@ -2397,7 +2394,7 @@ namespace command {
     EMBED_TEMPLATE(bool IsStoredOrigin, typename Functor)
       EMBED_REQUIRES(
         (!IsStoredOrigin) && is_stateless</*IsView*/true, decay_t<Functor>, Args...>::value
-      ) // requires the type of `Functor` is not function pointer but stateless functor
+      ) // requires the type of `Functor` not to be a function pointer but a stateless functor
     EMBED_CXX20_CONSTEXPR void init(erasure_base_t*, Functor&&) noexcept {
       using invoker_impl_target_t = conditional_t<
         is_statically_callable<decay_t<Functor>, Args...>::value,
