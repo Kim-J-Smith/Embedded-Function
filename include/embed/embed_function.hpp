@@ -2731,7 +2731,7 @@ namespace crtp_mixins {
     EMBED_INLINE member_variable_impl(init::one_byte ob) noexcept : Base_Storage(ob) {}
     member_variable_impl(init::nothing nt) noexcept : Base_Storage(nt) {}
 
-    // Do nothing in these copy/move constructor/assignment to avoid redundant clone.
+    // Do nothing in these copy/move constructor/assignment to avoid a redundant raw-buffer copy.
     member_variable_impl(const member_variable_impl&) noexcept    : Base_Storage(init::nothing{}) {}
     member_variable_impl(member_variable_impl&&) noexcept         : Base_Storage(init::nothing{}) {}
     member_variable_impl& operator=(const member_variable_impl&)  noexcept { return *this; }
