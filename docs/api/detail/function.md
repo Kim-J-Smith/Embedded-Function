@@ -34,9 +34,9 @@ graph BT;
 
 `lifetime_operations_impl` exists only in the owning specialization; the view specialization has no lifetime mixin bases. `copy_impl` is a base only when `Config::isCopyable` is `true`; a move-only owning wrapper derives from `move_impl` alone. `member_variable_impl` exists in both specializations, with different copy/move behavior selected by its `IsView` template argument.
 
-The owning specialization also declares its copy/move constructors, copy/move assignments, `operator=(std::nullptr_t)`, and destructor directly. Destruction therefore happens in the most-derived class rather than in a CRTP base, so `destroy()` is not called when a constructor throws before the wrapper has been fully initialized.
+The owning specialization also declares its copy/move constructors and copy/move assignments (defaulted), `operator=(std::nullptr_t)`, and its destructor directly. Destruction therefore happens in the most-derived class rather than in a CRTP base, so `destroy()` is not called when a constructor throws before the wrapper has been fully initialized.
 
-`crtp_mixins::member_variable_impl` derives from `member_variable_storage` and provides two tag constructors, selected by `crtp_mixins::init::one_byte` and `crtp_mixins::init::nothing`. The former calls `member_variable_storage::init_one_byte_of_storage()` to zero one byte of the erasure storage and suppress compiler warnings; the latter leaves the storage uninitialized. In the owning specialization, `member_variable_impl` also defines its copy/move constructors and assignments as no-ops (`noexcept`), so `function`'s defaulted copy/move operations do not copy the raw erasure buffer or command table. The callable is instead constructed directly in the destination erasure storage by `lifetime_operations_impl` (`copy_impl` or `move_impl`). In the view specialization, `member_variable_impl` keeps the defaulted copy/move operations, so view wrappers remain trivially copyable.
+`crtp_mixins::member_variable_impl` derives from `member_variable_storage` and forwards its two tag constructors, selected by `crtp_mixins::init::one_byte` and `crtp_mixins::init::nothing`; these forwarding constructors are marked `EMBED_INLINE` to prevent missed inlining in GCC. In `member_variable_storage`, the `init::one_byte` constructor zeroes one byte of the erasure storage with `std::memset(&m_erasure, 0, sizeof(char))` to suppress compiler warnings (it is also marked `EMBED_INLINE`), while the `init::nothing` constructor leaves the storage uninitialized. In the owning specialization, `member_variable_impl` also defines its copy/move constructors and assignments as no-ops (`noexcept`), so `function`'s defaulted copy/move operations do not copy the raw erasure buffer or command table. The callable is instead constructed directly in the destination erasure storage by `lifetime_operations_impl` (`copy_impl` or `move_impl`). In the view specialization, `member_variable_impl` keeps the defaulted copy/move operations, so view wrappers remain trivially copyable.
 
 ## Template Parameters
 
@@ -88,16 +88,15 @@ Creates an empty function wrapper. Owning wrappers only; view wrappers delete bo
 
 ```cpp
 // Owning wrappers
-// Copy constructor: defaulted before C++20, constrained in C++20 and later.
-function(const function& other) noexcept(Config::assertNoThrow);
-function(function&& other) noexcept(Config::assertNoThrow);
+function(const function& other) = default;
+function(function&& other) = default;
 
 // View wrappers: implicitly defined
 function(const function& other);
 function(function&& other);
 ```
 
-Owning wrappers explicitly default these constructors in every C++ standard. The copy constructor is available only if `Config::isCopyable` is `true`; for a move-only wrapper it is defined as deleted. The move constructor is always available. The actual copy or move is performed by the `lifetime_operations_impl` base: `crtp_mixins::copy_impl` clones the source callable into the destination erasure storage and copies the command table, while `crtp_mixins::move_impl` moves the source callable into the destination, copies the command table, then destroys and clears the source. `member_variable_impl`'s copy/move constructors are no-ops, so the defaulted constructors do not first copy the raw erasure buffer. View wrappers do not declare these constructors, so their copy and move constructors are implicitly defined and trivial.
+Owning wrappers explicitly default these constructors in every C++ standard; their exception specification is `noexcept(Config::assertNoThrow)`. The copy constructor is available only if `Config::isCopyable` is `true`; for a move-only wrapper it is defined as deleted. The move constructor is always available. The actual copy or move is performed by the `lifetime_operations_impl` base: `crtp_mixins::copy_impl` clones the source callable into the destination erasure storage and copies the command table, while `crtp_mixins::move_impl` moves the source callable into the destination, copies the command table, then destroys and clears the source. `member_variable_impl`'s copy/move constructors are no-ops, so the defaulted constructors do not first copy the raw erasure buffer. View wrappers do not declare these constructors, so their copy and move constructors are implicitly defined and trivial.
 
 #### Destructor
 
@@ -193,26 +192,25 @@ Assigns a null pointer, clearing the function wrapper. Owning wrappers only (del
 
 ```cpp
 // Owning wrappers
-// Copy assignment: defaulted before C++20, constrained in C++20 and later.
-function& operator=(const function& other) noexcept(Config::assertNoThrow);
+function& operator=(const function& other) = default;
 
 // View wrappers: implicitly defined
 function& operator=(const function& other);
 ```
 
-Owning wrappers explicitly default the copy assignment in every C++ standard. It is available only if `Config::isCopyable` is `true`; for a move-only wrapper it is defined as deleted. `member_variable_impl::operator=` is a no-op, so the raw erasure buffer is not copied. `crtp_mixins::copy_impl::operator=` performs the assignment: after guarding against self-assignment, it destroys the destination callable, marks the destination empty, clones the source callable into the destination erasure storage, and copies the command table. If cloning throws, the destination remains empty. View wrappers are always copyable, and their copy assignment is implicitly defined and trivial.
+Owning wrappers explicitly default the copy assignment in every C++ standard; its exception specification is `noexcept(Config::assertNoThrow)`. It is available only if `Config::isCopyable` is `true`; for a move-only wrapper it is defined as deleted. `member_variable_impl::operator=` is a no-op, so the raw erasure buffer is not copied. `crtp_mixins::copy_impl::operator=` performs the assignment: after guarding against self-assignment, it destroys the destination callable, marks the destination empty, clones the source callable into the destination erasure storage, and copies the command table. If cloning throws, the destination remains empty. View wrappers are always copyable, and their copy assignment is implicitly defined and trivial.
 
 #### Move Assignment
 
 ```cpp
 // Owning wrappers
-function& operator=(function&& other) noexcept(Config::assertNoThrow);
+function& operator=(function&& other) = default;
 
 // View wrappers: implicitly defined
 function& operator=(function&& other);
 ```
 
-Owning wrappers explicitly default the move assignment in every C++ standard. `member_variable_impl::operator=` is a no-op, so the raw erasure buffer is not copied. `crtp_mixins::move_impl::operator=` performs the assignment: after guarding against self-assignment, it destroys the destination callable, marks the destination empty, moves the source callable directly into the destination erasure storage, copies the command table, then destroys and clears the source. If moving throws, the destination remains empty. View wrappers get an implicitly defined trivial move assignment.
+Owning wrappers explicitly default the move assignment in every C++ standard; its exception specification is `noexcept(Config::assertNoThrow)`. `member_variable_impl::operator=` is a no-op, so the raw erasure buffer is not copied. `crtp_mixins::move_impl::operator=` performs the assignment: after guarding against self-assignment, it destroys the destination callable, marks the destination empty, moves the source callable directly into the destination erasure storage, copies the command table, then destroys and clears the source. If moving throws, the destination remains empty. View wrappers get an implicitly defined trivial move assignment.
 
 ### Invocation
 

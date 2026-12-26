@@ -123,7 +123,7 @@ No empty-state test appears in the generated code for `ebd`: the empty construct
 The manager vtable installed for a function pointer is (names elided):
 
 ```asm
-        .quad   "trivially_clone<int (*)(int, int)>"   ; 8-byte copy of the payload
-        .quad   "trivially_move<int (*)(int, int)>"
-        .quad   0                                      ; nothing to destroy
+        .quad   "TrivialManager<...>::clone"   ; 8-byte copy of the payload
+        .quad   "TrivialManager<...>::move"
+        .quad   0                              ; nothing to destroy
 ```

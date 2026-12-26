@@ -127,7 +127,7 @@ GCC emits no empty-state test here: nothing compares `m_invoker` against a senti
 The manager vtable installed for a function pointer is:
 
 ```asm
-        .word	trivially_clone<int (*)(int, int)>   ; tail call to `memcpy`, size 4
-        .word	trivially_move<int (*)(int, int)>
-        .word	0                                    ; NULL: nothing to destroy
+        .word	TrivialManager<...>::clone   ; tail call to `memcpy`, size 4
+        .word	TrivialManager<...>::move
+        .word	0                            ; NULL: nothing to destroy
 ```
