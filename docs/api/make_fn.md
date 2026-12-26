@@ -151,10 +151,12 @@ Creates an `ebd::fn` from a pointer to member function using the specified signa
 
 ```cpp
 template <typename Class, typename T,
-          typename Ret = typename detail::invoke_result<T Class::*, Class&>::type>
-EMBED_NODISCARD inline auto make_fn(T Class::* ptr_memobj) noexcept
--> fn<Ret(Class&) const noexcept(detail::is_nothrow_invocable_r<Ret, T Class::*, Class&>::value),
-     sizeof(ptr_memobj)>;
+          typename Ret = typename detail::invoke_result<T Class::*, Class&>::type,
+          bool HasNoexceptQualifier = detail::is_nothrow_invocable_r<Ret, T Class::*, Class&>::value,
+          typename Signature = EMBED_DETAIL_NOEXCEPT_QUALIFIER(Ret(Class&) const, HasNoexceptQualifier),
+          std::size_t BufferSize = sizeof(T Class::*),
+          typename FnWrapper = fn<Signature, BufferSize>>
+EMBED_NODISCARD inline FnWrapper make_fn(T Class::* ptr_memobj) noexcept;
 ```
 
 Creates an `ebd::fn` that reads a member object from an instance. The noexcept qualifier is deduced from the member access expression when `noexcept` is part of the function type (C++17+).

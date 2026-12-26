@@ -460,6 +460,8 @@ TEST(DetailTraits, is_complete_here) {
 }
 
 namespace {
+    int side_effect_flag = 0;
+
     struct NonCopyableButTrivial {
         int a;
         using Self = NonCopyableButTrivial;
@@ -520,8 +522,6 @@ namespace {
         Self& operator=(const Self&)                        = default;
         Self& operator=(Self&&)                             = default;
     };
-
-    int non_trivial_copy_ctor_flag = 0;
     struct CopyBothTrivialAndNonTrivial {
         int a;
         using Self = CopyBothTrivialAndNonTrivial;
@@ -533,7 +533,7 @@ namespace {
         Self& operator=(Self&&)                     = default;
 
         CopyBothTrivialAndNonTrivial(Self& o) : a(o.a) {
-            non_trivial_copy_ctor_flag = 42;
+            side_effect_flag = 42;
         }
     };
     struct OneDefaultCopy {
@@ -557,6 +557,17 @@ namespace {
         explicit OneImplicitCopy(Self&)         = default; // EXPLICIT
         Self& operator=(const Self&)            = default;
         Self& operator=(Self&&)                 = default;
+    };
+    struct TemplateMovable {
+        int a;
+        using Self = TemplateMovable;
+        TemplateMovable()               = default;
+        ~TemplateMovable()              = default;
+        TemplateMovable(const Self&)    = default;
+        template <typename T>
+        TemplateMovable(T&&) : a(42) {
+            side_effect_flag = 42;
+        }
     };
 }
 TEST(DetailTraits, is_itanium_trivial_for_calls) {
@@ -630,9 +641,9 @@ TEST(DetailTraits, is_itanium_trivial_for_calls) {
         ebd::fn<int(CopyBothTrivialAndNonTrivial)> f =
             [](const CopyBothTrivialAndNonTrivial&) { return 42; };
         CopyBothTrivialAndNonTrivial obj{};
-        non_trivial_copy_ctor_flag = 0;
+        side_effect_flag = 0;
         ASSERT_EQ(f(static_cast<CopyBothTrivialAndNonTrivial const&>(obj)), 42);
-        ASSERT_EQ(non_trivial_copy_ctor_flag, 0);
+        ASSERT_EQ(side_effect_flag, 0);
     }
 
     static_assert(std::is_trivially_copyable<OneDefaultCopy>::value, "BUG");
@@ -656,6 +667,18 @@ TEST(DetailTraits, is_itanium_trivial_for_calls) {
         OneImplicitCopy obj{};
         ASSERT_EQ(f(obj), 42);
     }
+
+    static_assert(std::is_trivially_copyable<TemplateMovable>::value, "BUG");
+    static_assert(std::is_trivially_copy_constructible<TemplateMovable>::value, "BUG");
+    static_assert(!std::is_trivially_move_constructible<TemplateMovable>::value, "BUG");
+    static_assert(!ed::is_itanium_trivial_for_calls<TemplateMovable>::value, "BUG");
+    {
+        ebd::fn<int(TemplateMovable)> f = [](const TemplateMovable&) { return 42; };
+        TemplateMovable obj{};
+        side_effect_flag = 0;
+        ASSERT_EQ(f(static_cast<TemplateMovable const&>(obj)), 42);
+        ASSERT_EQ(side_effect_flag, 0);
+    }
 }
 
 namespace {
@@ -663,6 +686,7 @@ namespace {
     enum CXXStyleEnum : char {};
     struct OneRegSizeTrivial { void* pad; };
     struct TwoRegSizeTrivial { void* pad1; void* pad2; };
+    struct ThreeRegSizeTrivial { void* pad1; void* pad2; void* pad3; };
 }
 TEST(DetailTraits, is_register_passable) {
 
@@ -707,4 +731,5 @@ TEST(DetailTraits, is_register_passable) {
 #else
     static_assert(ed::is_register_passable<TwoRegSizeTrivial>::value, "BUG");
 #endif
+    static_assert(!ed::is_register_passable<ThreeRegSizeTrivial>::value, "BUG");
 }
