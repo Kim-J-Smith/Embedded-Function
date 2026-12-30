@@ -227,3 +227,67 @@ TEST(BasicAttributes, SeemsIncomplete) {
         ASSERT_EQ(f2(nullptr), 43);
     }
 }
+
+// BasicAttributes[6]
+TEST(BasicAttributes, ResultType) {
+    {
+        static_assert(
+            std::is_same<ebd::fn<int()>::result_type, int>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::fn<float()>::result_type, float>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::fn<char&() const>::result_type, char&>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::fn<void(int) const volatile>::result_type, void>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::fn<int*() volatile>::result_type, int*>::value, "BUG");
+    }
+    {
+        static_assert(
+            std::is_same<ebd::unique_fn<int()>::result_type, int>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::unique_fn<float()>::result_type, float>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::unique_fn<char&() const>::result_type, char&>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::unique_fn<void(int) const volatile>::result_type, void>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::unique_fn<int*() volatile>::result_type, int*>::value, "BUG");
+    }
+    {
+        static_assert(
+            std::is_same<ebd::classic_fn<int()>::result_type, int>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::classic_fn<float()>::result_type, float>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::classic_fn<char&() const>::result_type, char&>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::classic_fn<void(int) const volatile>::result_type, void>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::classic_fn<int*() volatile>::result_type, int*>::value, "BUG");
+    }
+    {
+        static_assert(
+            std::is_same<ebd::fn_ref<int()>::result_type, int>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::fn_ref<float()>::result_type, float>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::fn_ref<char&() const>::result_type, char&>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::fn_ref<void(int) const volatile>::result_type, void>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::fn_ref<int*() volatile>::result_type, int*>::value, "BUG");
+    }
+    {
+        static_assert(
+            std::is_same<ebd::__safe_fn<int()>::result_type, int>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::__safe_fn<float()>::result_type, float>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::__safe_fn<char&() const>::result_type, char&>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::__safe_fn<void(int) const volatile>::result_type, void>::value, "BUG");
+        static_assert(
+            std::is_same<ebd::__safe_fn<int*() volatile>::result_type, int*>::value, "BUG");
+    }
+}
