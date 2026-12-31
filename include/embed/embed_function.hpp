@@ -1149,16 +1149,16 @@ inline namespace fn_traits {
   struct is_register_passable<T, enable_if_t<!is_complete_here<T>()>, IsScalar>
   : std::false_type {};
 
-  // Used to choose either perfect forwarding or pass-by-value.
-  // Pass-by-value is faster for scalar types because they can
-  // be passed by the register rather than the stack.
 #if !defined(EMBED_FN_CONFIG_DISABLE_SMART_FORWARD)
+  // Used to choose either perfect forwarding or pass-by-value.
+  // Pass-by-value is faster for small trivial types because they can
+  // be passed by the register rather than the stack.
   template <typename T>
   using smart_forward_t = // vvv MSVC 19.10~19.14 workaround: avoid using `conditional_t`.
     typename std::conditional<is_register_passable<T>::value, T, T&&>::type;
 #else
-  template <typename T>
-  using smart_forward_t = T&&;
+  // Perfect forwarding.
+  template <typename T> using smart_forward_t = T&&;
 #endif
 
   // If `IsRef` and `CanMove` are both false, `T` is register-passable but is
