@@ -5,7 +5,7 @@
  *
  * @version     2.5.8
  *
- * @copyright   Copyright (c) 2025-2026 Kim-J-Smith
+ * @copyright   Copyright (c) 2025-2027 Kim-J-Smith
  *              All rights reserved.
  *              <https://github.com/Kim-J-Smith/Embedded-Function>
  *
