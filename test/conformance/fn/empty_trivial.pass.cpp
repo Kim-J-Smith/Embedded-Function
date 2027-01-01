@@ -2,13 +2,19 @@
 
 #include <cstdint>
 
+#if defined(_MSC_VER)
+# define NO_INLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+# define NO_INLINE __attribute__((noinline))
+#endif
+
 namespace {
 struct F {
     uintptr_t operator()() {
         return reinterpret_cast<uintptr_t>(this);
     }
 };
-uintptr_t func(ebd::fn<uintptr_t()>& f) {
+NO_INLINE uintptr_t func(ebd::fn<uintptr_t()>& f) {
     volatile int u = 42;
     auto* volatile d = &u;
     (void)d;
